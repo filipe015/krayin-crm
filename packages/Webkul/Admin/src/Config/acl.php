@@ -574,7 +574,7 @@ return [
     ], [
         'key' => 'configuration',
         'name' => 'admin::app.acl.configuration',
-        'route' => 'admin.configuration.index',
+        'route' => ['admin.configuration.index', 'admin.configuration.search', 'admin.configuration.store', 'admin.configuration.download'],
         'sort' => 9,
     ], [
         'key' => 'help',

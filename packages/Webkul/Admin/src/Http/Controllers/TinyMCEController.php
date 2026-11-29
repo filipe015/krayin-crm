@@ -5,6 +5,7 @@ namespace Webkul\Admin\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 use Webkul\Core\Traits\Sanitizer;
 
 class TinyMCEController extends Controller
@@ -15,6 +16,11 @@ class TinyMCEController extends Controller
      * Storage folder path.
      */
     private string $storagePath = 'tinymce';
+
+    /**
+     * Allowed file extensions for editor uploads (images only).
+     */
+    private array $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'];
 
     /**
      * Upload file from tinymce.
@@ -47,7 +53,25 @@ class TinyMCEController extends Controller
             return [];
         }
 
-        $filename = md5($file->getClientOriginalName().time()).'.'.$file->getClientOriginalExtension();
+        $extension = strtolower($file->getClientOriginalExtension());
+
+        /**
+         * Reject anything that is not an allowed image before writing to the
+         * public disk: the client extension must be in the allowlist and the
+         * real content (MIME detected from the file bytes) must match it too.
+         */
+        if (! in_array($extension, $this->allowedExtensions, true)) {
+            abort(422, trans('validation.mimes', [
+                'attribute' => 'file',
+                'values' => implode(', ', $this->allowedExtensions),
+            ]));
+        }
+
+        Validator::make(['file' => $file], [
+            'file' => ['required', 'file', 'mimes:'.implode(',', $this->allowedExtensions)],
+        ])->validate();
+
+        $filename = md5($file->getClientOriginalName().time()).'.'.$extension;
 
         $path = $file->storeAs($this->storagePath, $filename);
 

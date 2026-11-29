@@ -7,12 +7,15 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Event;
 use Illuminate\View\View;
 use Webkul\Admin\DataGrids\Settings\RoleDataGrid;
-use Webkul\Admin\Support\DefaultRoles;
 use Webkul\Admin\Http\Controllers\Controller;
+use Webkul\Admin\Http\Controllers\Settings\Concerns\EnforcesPrivilegeCeiling;
+use Webkul\Admin\Support\DefaultRoles;
 use Webkul\User\Repositories\RoleRepository;
 
 class RoleController extends Controller
 {
+    use EnforcesPrivilegeCeiling;
+
     /**
      * Create a new controller instance.
      *
@@ -72,6 +75,10 @@ class RoleController extends Controller
             ]);
         }
 
+        if (! $this->authorCanGrant(request('permission_type'), request('permissions'))) {
+            abort(403, trans('admin::app.settings.roles.index.privilege-ceiling-error'));
+        }
+
         Event::dispatch('settings.role.create.before');
 
         $data = request()->only([
@@ -118,6 +125,15 @@ class RoleController extends Controller
             'description' => 'required',
             'permissions' => 'required_if:permission_type,custom',
         ]);
+
+        // Privilege ceiling: a non full administrator can neither raise a role above his own
+        // permissions nor rewrite a role that already holds more than he does.
+        if (
+            ! $this->authorCanGrantRole($this->roleRepository->findOrFail($id))
+            || ! $this->authorCanGrant(request('permission_type'), request('permissions'))
+        ) {
+            abort(403, trans('admin::app.settings.roles.index.privilege-ceiling-error'));
+        }
 
         Event::dispatch('settings.role.update.before', $id);
 
