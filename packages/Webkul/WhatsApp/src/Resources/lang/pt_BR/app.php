@@ -571,6 +571,7 @@ return [
         'how_to_hint'    => 'Envie a chave no cabeçalho Authorization. Os endereços da API começam com a URL abaixo.',
         'signature_hint' => 'Cada webhook chega com os cabeçalhos X-CRM-Event, X-CRM-Timestamp e X-CRM-Signature (sha256=HMAC-SHA256 de "timestamp.corpo" com o segredo). Confira a assinatura antes de confiar na mensagem.',
         'error'          => 'Não foi possível concluir. Tente de novo.',
+        'delete_ability_forbidden' => 'Somente administradores (acesso total) podem emitir chaves com a permissão de exclusão.',
     ],
     'agenda_settings' => [
         'title'          => 'Agenda',

@@ -68,6 +68,17 @@ class ApiSettingController extends Controller
             'abilities.*' => [Rule::in(ApiKey::ABILITIES)],
         ]);
 
+        $issuer = auth()->guard('user')->user();
+
+        // A key acts on every record of the installation (the API v1 has no per-owner scope), so a key
+        // that can delete must not be issued by anyone below full access, whatever API permission they hold.
+        if (in_array('delete', $data['abilities'], true) && $issuer?->role?->permission_type !== 'all') {
+            return response()->json([
+                'error'   => 'forbidden',
+                'message' => trans('whatsapp::app.api_settings.delete_ability_forbidden'),
+            ], 403);
+        }
+
         // Each level includes the ones below it: delete > write > read.
         $abilities = match (true) {
             in_array('delete', $data['abilities'], true) => ['read', 'write', 'delete'],
@@ -75,7 +86,7 @@ class ApiSettingController extends Controller
             default                                      => ['read'],
         };
 
-        [$key, $token] = ApiKey::issue($data['name'], $abilities, auth()->guard('user')->id());
+        [$key, $token] = ApiKey::issue($data['name'], $abilities, $issuer?->id);
 
         // The only time the token is ever shown.
         return response()->json(['token' => $token, 'key' => $this->presentKey($key)], 201);

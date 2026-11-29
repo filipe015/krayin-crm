@@ -12,6 +12,7 @@ use Illuminate\View\View;
 use Prettus\Repository\Criteria\RequestCriteria;
 use Webkul\Admin\DataGrids\Settings\UserDataGrid;
 use Webkul\Admin\Http\Controllers\Controller;
+use Webkul\Admin\Http\Controllers\Settings\Concerns\EnforcesPrivilegeCeiling;
 use Webkul\Admin\Http\Requests\MassDestroyRequest;
 use Webkul\Admin\Http\Requests\MassUpdateRequest;
 use Webkul\Admin\Http\Resources\UserResource;
@@ -20,9 +21,13 @@ use Webkul\Lead\Models\Pipeline;
 use Webkul\User\Repositories\GroupRepository;
 use Webkul\User\Repositories\RoleRepository;
 use Webkul\User\Repositories\UserRepository;
+use Webkul\WhatsApp\Models\Session;
+use Webkul\WhatsApp\Support\WahaSessions;
 
 class UserController extends Controller
 {
+    use EnforcesPrivilegeCeiling;
+
     /**
      * Create a new controller instance.
      *
@@ -49,7 +54,7 @@ class UserController extends Controller
 
         $pipelines = Pipeline::withoutGlobalScopes()->orderBy('name')->get(['id', 'name']);
 
-        $whatsappSessions = \Webkul\WhatsApp\Support\WahaSessions::scope(\Webkul\WhatsApp\Models\Session::query())->orderBy('name')->get(['id', 'name']);
+        $whatsappSessions = WahaSessions::scope(Session::query())->orderBy('name')->get(['id', 'name']);
 
         return view('admin::settings.users.index', compact('roles', 'groups', 'pipelines', 'whatsappSessions'));
     }
@@ -64,11 +69,17 @@ class UserController extends Controller
             'name' => 'required',
             'password' => 'nullable',
             'confirm_password' => 'nullable|required_with:password|same:password',
-            'role_id' => 'required',
+            'role_id' => 'required|integer|exists:roles,id',
             'status' => 'boolean|in:0,1',
             'view_permission' => 'string|in:global,group,individual',
             ...$this->pipelineRules(),
         ]);
+
+        if (! $this->authorCanGrantRole($this->roleRepository->find(request('role_id')))) {
+            return new JsonResponse([
+                'message' => trans('admin::app.settings.users.index.privilege-ceiling-error'),
+            ], 403);
+        }
 
         $data = $this->withPipelineAccess(request()->all());
 
@@ -131,6 +142,31 @@ class UserController extends Controller
             ...$this->pipelineRules(),
         ]);
 
+        $authUser = auth()->guard('user')->user();
+
+        $target = $this->userRepository->with('role')->findOrFail($id);
+
+        // Nobody changes his own access level through this screen.
+        if ($authUser->id == $target->id && (int) request('role_id') !== (int) $target->role_id) {
+            return new JsonResponse([
+                'message' => trans('admin::app.settings.users.index.self-role-change-error'),
+            ], 403);
+        }
+
+        // Privilege ceiling: a non full administrator can neither grant a role above his own
+        // nor manage (password, e-mail, role) a user who already holds such a role.
+        if (
+            $authUser->id != $target->id
+            && (
+                ! $this->authorCanGrantRole($target->role)
+                || ! $this->authorCanGrantRole($this->roleRepository->find(request('role_id')))
+            )
+        ) {
+            return new JsonResponse([
+                'message' => trans('admin::app.settings.users.index.privilege-ceiling-error'),
+            ], 403);
+        }
+
         $data = $this->withPipelineAccess(request()->all());
 
         if (empty($data['password'])) {
@@ -139,10 +175,22 @@ class UserController extends Controller
             $data['password'] = bcrypt($data['password']);
         }
 
-        $authUser = auth()->guard('user')->user();
-
         if ($authUser->id == $id) {
+            // Belt and braces: the own role is never written from this screen.
+            unset($data['role_id']);
+
             $data['status'] = true;
+
+            // A non full administrator does not widen his own data scope either.
+            if (! $this->authorIsFullAdmin()) {
+                $data['view_permission'] = $target->view_permission;
+                $data['pipelines_restricted'] = $target->pipelines_restricted;
+                $data['inbox_queue'] = $target->inbox_queue;
+                $data['whatsapp_restricted'] = $target->whatsapp_restricted;
+                $data['groups'] = $target->groups()->allRelatedIds()->all();
+                $data['pipelines'] = $target->pipelines()->allRelatedIds()->all();
+                $data['whatsapp_sessions'] = $target->whatsappSessions()->allRelatedIds()->all();
+            }
         }
 
         Event::dispatch('settings.user.update.before', $id);

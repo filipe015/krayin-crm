@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\File;
 use Webkul\Installer\Helpers\DatabaseManager;
 use Webkul\Installer\Helpers\EnvironmentManager;
 use Webkul\Installer\Helpers\ServerRequirements;
+use Webkul\Installer\Http\Middleware\CanInstall;
 
 class InstallerController extends Controller
 {
@@ -59,6 +60,8 @@ class InstallerController extends Controller
      */
     public function envFileSetup(Request $request): JsonResponse
     {
+        $this->abortIfInstalled();
+
         $message = $this->environmentManager->generateEnv($request);
 
         return new JsonResponse(['data' => $message]);
@@ -69,6 +72,10 @@ class InstallerController extends Controller
      */
     public function runMigration(): mixed
     {
+        $this->abortIfInstalled();
+
+        touch(CanInstall::installingLockPath());
+
         return $this->databaseManager->migration();
     }
 
@@ -79,6 +86,10 @@ class InstallerController extends Controller
      */
     public function runSeeder()
     {
+        $this->abortIfInstalled();
+
+        touch(CanInstall::installingLockPath());
+
         $allParameters = request()->allParameters;
 
         $parameter = [
@@ -102,6 +113,8 @@ class InstallerController extends Controller
      */
     public function adminConfigSetup(): bool
     {
+        $this->abortIfInstalled();
+
         $password = password_hash(request()->input('password'), PASSWORD_BCRYPT, ['cost' => 10]);
 
         try {
@@ -119,11 +132,23 @@ class InstallerController extends Controller
 
             $this->smtpConfigSetup();
 
+            @unlink(CanInstall::installingLockPath());
+
             return true;
         } catch (\Throwable $th) {
             report($th);
 
             return false;
+        }
+    }
+
+    /**
+     * Refuse installer actions once the application is installed, independently of the CanInstall middleware.
+     */
+    private function abortIfInstalled(): void
+    {
+        if (app(CanInstall::class)->isAlreadyInstalled()) {
+            abort(404);
         }
     }
 

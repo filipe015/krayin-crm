@@ -571,6 +571,7 @@ return [
         'how_to_hint'    => 'Send the key in the Authorization header. API addresses start with the URL below.',
         'signature_hint' => 'Each webhook carries X-CRM-Event, X-CRM-Timestamp and X-CRM-Signature (sha256=HMAC-SHA256 of "timestamp.body" with the secret). Verify the signature before trusting a message.',
         'error'          => 'Could not complete. Try again.',
+        'delete_ability_forbidden' => 'Only administrators (full access) can issue keys with the delete permission.',
     ],
     'agenda_settings' => [
         'title'          => 'Agenda',
