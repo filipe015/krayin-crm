@@ -102,7 +102,7 @@ Leads contam pelo dia de criação e são acompanhados até o estado atual. A te
 
 ## Webhooks de saída
 Cadastrados em **Integração (API) → Webhooks**. Eventos: `lead.created`, `lead.stage_changed`, `lead.won`, `lead.lost`,
-`appointment.created`, `appointment.done`, `followup.created` (ou todos). Corpo (`POST`, JSON):
+`appointment.created`, `appointment.done`, `followup.created`, `message.received` (ou todos). Corpo (`POST`, JSON):
 
 ```json
 {"id": "uuid", "event": "lead.stage_changed", "occurred_at": "2026-10-13T15:52:55-03:00", "source": "Krayin CRM",
@@ -115,3 +115,9 @@ Resposta 2xx = entregue; o painel mostra o último status. Os envios saem **depo
 automática (use `GET /leads?updated_since=` para reconciliar).
 
 Atenção: uma automação que **cria** leads pela API também dispara `lead.created`; filtre pela origem para não entrar em ciclo.
+
+**`message.received`** — uma entrega por mensagem nova recebida de um contato em conversa individual (WhatsApp oficial e
+WAHA; grupos, listas de transmissão e mensagens da própria equipe não geram evento; mensagem repetida não gera de novo).
+`data` traz `conversation` (`id`, `session_id`, `channel`, `contact_name`, `contact_phone`, `last_inbound_at`),
+`message` (`id`, `direction`, `type`, `content`, `created_at`) e, quando há lead, `lead` (mesmo formato de `GET /leads/{id}`).
+Use o `conversation.id` com `GET /conversations/{id}/messages` e `POST /conversations/{id}/send-text`.
