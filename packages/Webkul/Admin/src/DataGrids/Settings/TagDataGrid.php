@@ -23,7 +23,9 @@ class TagDataGrid extends DataGrid
             )
             ->leftJoin('users', 'tags.user_id', '=', 'users.id');
 
-        if ($userIds = bouncer()->getAuthorizedUserIds()) {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
             $queryBuilder->whereIn('tags.user_id', $userIds);
         }
 

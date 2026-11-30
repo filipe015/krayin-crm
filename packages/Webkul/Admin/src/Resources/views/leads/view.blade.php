@@ -46,7 +46,8 @@
                 {!! view_render_event('admin.leads.view.title.before', ['lead' => $lead]) !!}
 
                 <!-- Title -->
-                <h1 class="text-lg font-bold dark:text-white">
+                <!-- v-pre: admin-provided lead title must not be compiled as a Vue template (CSTI). -->
+                <h1 v-pre class="text-lg font-bold dark:text-white">
                     {{ $lead->title }}
                 </h1>
 

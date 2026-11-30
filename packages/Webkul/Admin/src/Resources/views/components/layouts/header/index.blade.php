@@ -154,7 +154,7 @@
 
             data() {
                 return {
-                    isDarkMode: {{ request()->cookie('dark_mode') ?? 0 }},
+                    isDarkMode: {{ (int) request()->cookie('dark_mode') }},
 
                     logo: "{{ vite()->asset('images/logo.svg') }}",
 
