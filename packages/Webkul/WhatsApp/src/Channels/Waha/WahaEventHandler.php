@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Webkul\WhatsApp\Api\Support\WebhookEvents;
 use Webkul\WhatsApp\Channels\Events\InboundMessage;
 use Webkul\WhatsApp\Channels\Events\MessageAck;
 use Webkul\WhatsApp\Channels\Events\MessageEdited;
@@ -283,6 +284,13 @@ class WahaEventHandler
         if ($message->wasRecentlyCreated && ! $event->fromMe && $conversation->lead_id === null && $event->unsupported === null && AutoLead::mode() !== 'manual') {
             $this->autoLead->handle($conversation);
             $createdLead = $this->autoLead->createdLeadId !== null;
+        }
+
+        // Outgoing webhook "message.received" for automations (n8n): every new message from a
+        // contact in a one-to-one chat; groups, broadcasts and channels never produce it. Delivered
+        // after the response, so it can never lose or delay the message.
+        if ($message->wasRecentlyCreated && ! $event->fromMe && ! preg_match('/@(g\.us|broadcast|newsletter)$/', (string) $conversation->chat_id)) {
+            WebhookEvents::record('message.received', ['message_id' => $message->id]);
         }
 
         // WHATSAPP_NOTIFY_EVENTS=new_message: a received message in a conversation with a lead
