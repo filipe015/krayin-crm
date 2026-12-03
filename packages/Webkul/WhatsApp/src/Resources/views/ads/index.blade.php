@@ -12,6 +12,7 @@
         start="{{ $start }}"
         end="{{ $end }}"
         :can-edit="{{ $canEdit ? 'true' : 'false' }}"
+        connections-url="{{ $connectionsUrl }}"
     >
         <div class="p-6 text-sm text-gray-500">@lang('whatsapp::app.agenda.loading')</div>
     </v-ads>
@@ -91,6 +92,8 @@
                         </div>
 
                         <button type="button" class="ads-btn" :disabled="loading" @click="load">@{{ labels.refresh }}</button>
+
+                        <a v-if="connectionsUrl" class="ads-btn" :href="connectionsUrl">@{{ labels.connections }}</a>
                     </div>
                 </div>
 
@@ -380,6 +383,7 @@
                     start: { type: String, required: true },
                     end: { type: String, required: true },
                     canEdit: { type: Boolean, default: false },
+                    connectionsUrl: { type: String, default: '' },
                 },
 
                 data() {

@@ -25,6 +25,7 @@ class AdsController extends Controller
             'start' => now()->startOfMonth()->format('Y-m-d'),
             'end' => now()->format('Y-m-d'),
             'canEdit' => bouncer()->hasPermission('ads'),
+            'connectionsUrl' => bouncer()->hasPermission('ads.connections') ? route('admin.ads.connections.index') : null,
         ]);
     }
 

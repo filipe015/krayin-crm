@@ -690,9 +690,40 @@ O agendamento por API usa o mesmo serviço da Agenda (`Support/AppointmentBookin
 ### Anúncios (Meta Ads x leads)
 
 Item **Anúncios** no menu (permissão `ads`): investimento do Meta por campanha, conjunto ou anúncio, cruzado com os leads
-do CRM pelos UTMs. Os campos de UTM são detectados pelo nome ou código ("UTM Campaign", `utm_medium`...). O gasto chega por
-`POST /api/v1/ads/insights` (workflow do n8n) e fica em `ad_insights_daily`. Ver [API.md](API.md).
-Rodar `php artisan migrate --force`. Sem rebuild do tema.
+do CRM pelos UTMs. Os campos de UTM são detectados pelo nome ou código ("UTM Campaign", `utm_medium`...). O gasto fica em
+`ad_insights_daily` e chega de duas formas: o próprio CRM busca na Meta (abaixo) ou uma automação envia por
+`POST /api/v1/ads/insights` (ver [API.md](API.md)). Rodar `php artisan migrate --force`. Sem rebuild do tema.
+
+#### Conta de anúncios (o CRM busca direto na Meta)
+
+**Anúncios → Conta de anúncios** (permissão "Gerenciar a conta de anúncios (Meta)"). O botão **Conectar com Facebook**
+abre a janela da Meta, onde a pessoa escolhe o portfólio de negócios e as contas de anúncios; de volta ao CRM, marca quais
+acompanhar. O token é obtido pelo servidor, fica cifrado com o `APP_KEY` e não passa pelo navegador.
+
+Para o botão aparecer, a instalação precisa de:
+
+| Variável | Para quê |
+| --- | --- |
+| `META_APP_ID` | o mesmo app do Embedded Signup do WhatsApp |
+| `WHATSAPP_CLOUD_APP_SECRET` | a chave secreta desse app; troca o `code` pelo token |
+| `META_ADS_CONFIG_ID` | ID da configuração do Login do Facebook para Empresas criada para anúncios |
+
+No painel da Meta: adicionar ao app o caso de uso de desempenho de anúncios (API de Marketing); em **Login do Facebook
+para Empresas → Configurações**, criar uma configuração com token do tipo "System-user access token" (sem expiração),
+ativo **contas de anúncios** e permissão `ads_read`; e liberar o domínio HTTPS da instalação no login com o SDK do
+JavaScript. Depois de trocar variáveis, reimplante.
+
+Sem essas variáveis, a tela oferece a conexão manual: número da conta e um token com `ads_read`, conferido antes de salvar.
+
+- `ads:sync-meta` roda pelo agendador a cada minuto, em segundo plano (fora da fila do WhatsApp). Cada conta ativa é
+  sincronizada a cada 2 horas (3 dias para trás); "Sincronizar agora" e "Carregar 180 dias" são atendidos em até 1 minuto.
+  A leitura é feita em fatias de 7 dias. No console: `php artisan ads:sync-meta --days=30`.
+- **Funil:** "pelo objetivo do conjunto" usa a conversão personalizada, senão compra no pixel, lead no pixel ou formulário
+  nativo; "só por conversão personalizada" deixa os demais sem funil.
+- **Conviver com o n8n:** os dois gravam as mesmas linhas (conta, dia, anúncio, plataforma), então não somam em dobro.
+  Com regras de funil diferentes, o último a gravar vence; desligue o fluxo depois de conferir os números.
+- **Limites da Meta:** com o acesso padrão de `ads_read`, só quem tem função no app conclui o login. Para contas de
+  clientes é preciso acesso avançado (Análise do app).
 
 ### Importação de outros sistemas (Trello etc.)
 
