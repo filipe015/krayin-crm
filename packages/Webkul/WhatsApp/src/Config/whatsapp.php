@@ -25,6 +25,12 @@ return [
         'webhook_override' => env('WHATSAPP_CLOUD_WEBHOOK_OVERRIDE', true),
     ],
 
+    // Anúncios → "Conectar com Facebook": a Facebook Login for Business configuration with a
+    // system-user token and the ads_read permission, in the same Meta app as above.
+    'ads' => [
+        'config_id' => env('META_ADS_CONFIG_ID'),
+    ],
+
     // Key the super-admin panel sends (X-Control-Key) to read health and usage. At least 24
     // characters; empty keeps the endpoint off.
     'control_key' => env('WHATSAPP_CONTROL_KEY'),
