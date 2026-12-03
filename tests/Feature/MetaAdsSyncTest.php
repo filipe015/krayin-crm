@@ -100,6 +100,8 @@ function configureAdsLogin(): void
     config([
         'whatsapp.cloud.app_id'     => '1111111111',
         'whatsapp.cloud.app_secret' => 'app-secret-for-tests',
+        'whatsapp.ads.app_id'       => null,
+        'whatsapp.ads.app_secret'   => null,
         'whatsapp.ads.config_id'    => '2222222222',
     ]);
 }
@@ -394,6 +396,34 @@ it('offers the Facebook login only when the installation is configured for it', 
     expect($page->viewData('login'))->toMatchArray(['ready' => true, 'appId' => '1111111111', 'configId' => '2222222222']);
     Http::assertNothingSent();
 });
+
+it('uses the own Meta app of the ads when it is set, leaving the WhatsApp secret alone', function () {
+    configureAdsLogin();
+    config(['whatsapp.ads.app_id' => '3333333333', 'whatsapp.ads.app_secret' => 'ads-secret-for-tests']);
+    fakeMetaLogin([['account_id' => ADS_ACCOUNT, 'name' => 'Conta A']]);
+    $this->actingAs(getDefaultAdmin(), 'user');
+
+    $page = $this->get(route('admin.ads.connections.index'))->assertOk()->assertDontSee('ads-secret-for-tests');
+
+    expect($page->viewData('login'))->toMatchArray(['ready' => true, 'appId' => '3333333333']);
+
+    $this->postJson(route('admin.ads.connections.facebook'), ['code' => 'code-from-the-popup'])->assertOk();
+
+    Http::assertSent(fn (Request $request) => str_contains($request->url(), '/oauth/access_token')
+        && $request->data()['client_id'] === '3333333333'
+        && $request->data()['client_secret'] === 'ads-secret-for-tests');
+});
+
+it('never mixes the two apps when only half of the ads pair is set', function (string $half) {
+    configureAdsLogin();
+    config([$half => '3333333333']);
+    $this->actingAs(getDefaultAdmin(), 'user');
+
+    expect($this->get(route('admin.ads.connections.index'))->assertOk()->viewData('login')['ready'])->toBeFalse();
+    $this->postJson(route('admin.ads.connections.facebook'), ['code' => 'code-from-the-popup'])->assertStatus(422);
+
+    Http::assertNothingSent();
+})->with(['whatsapp.ads.app_id', 'whatsapp.ads.app_secret']);
 
 it('connects the accounts ticked after the Facebook login, keeping the token on the server', function (string $edge) {
     configureAdsLogin();
