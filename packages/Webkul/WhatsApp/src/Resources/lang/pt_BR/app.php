@@ -504,7 +504,7 @@ return [
         'fb_expired'         => 'A escolha demorou demais. Conecte com o Facebook de novo.',
         'fb_unknown_account' => 'Essa conta não foi liberada nesse login.',
         'fb_not_configured'  => 'O login do Facebook não está configurado nesta instalação.',
-        'fb_unavailable'     => 'O botão Conectar com Facebook aparece quando a instalação tiver META_APP_ID, WHATSAPP_CLOUD_APP_SECRET e META_ADS_CONFIG_ID. Até lá, dá para conectar com um token.',
+        'fb_unavailable'     => 'O botão Conectar com Facebook aparece quando a instalação tiver META_ADS_CONFIG_ID e o app da Meta: META_APP_ID e WHATSAPP_CLOUD_APP_SECRET ou, se for outro app, META_ADS_APP_ID e META_ADS_APP_SECRET. Até lá, dá para conectar com um token.',
         'sync_now'         => 'Sincronizar agora',
         'history'          => 'Carregar 180 dias',
         'pause'            => 'Pausar',

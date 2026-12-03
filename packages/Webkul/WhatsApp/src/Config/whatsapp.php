@@ -26,9 +26,12 @@ return [
     ],
 
     // Anúncios → "Conectar com Facebook": a Facebook Login for Business configuration with a
-    // system-user token and the ads_read permission, in the same Meta app as above.
+    // system-user token and the ads_read permission. It uses the Meta app above unless the pair
+    // below is set: then the ads have their own app and the WhatsApp secret stays untouched.
     'ads' => [
-        'config_id' => env('META_ADS_CONFIG_ID'),
+        'app_id'     => env('META_ADS_APP_ID'),
+        'app_secret' => env('META_ADS_APP_SECRET'),
+        'config_id'  => env('META_ADS_CONFIG_ID'),
     ],
 
     // Key the super-admin panel sends (X-Control-Key) to read health and usage. At least 24

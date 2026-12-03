@@ -704,9 +704,12 @@ Para o botão aparecer, a instalação precisa de:
 
 | Variável | Para quê |
 | --- | --- |
-| `META_APP_ID` | o mesmo app do Embedded Signup do WhatsApp |
-| `WHATSAPP_CLOUD_APP_SECRET` | a chave secreta desse app; troca o `code` pelo token |
 | `META_ADS_CONFIG_ID` | ID da configuração do Login do Facebook para Empresas criada para anúncios |
+| `META_APP_ID` e `WHATSAPP_CLOUD_APP_SECRET` | quando os anúncios usam o mesmo app do WhatsApp |
+| `META_ADS_APP_ID` e `META_ADS_APP_SECRET` | quando os anúncios usam outro app; as duas vão juntas |
+
+Se o WhatsApp oficial da instalação é de outro app, **não troque** o `WHATSAPP_CLOUD_APP_SECRET`: ele valida os webhooks
+das mensagens. Use o par `META_ADS_*`.
 
 No painel da Meta: adicionar ao app o caso de uso de desempenho de anúncios (API de Marketing); em **Login do Facebook
 para Empresas → Configurações**, criar uma configuração com token do tipo "System-user access token" (sem expiração),
