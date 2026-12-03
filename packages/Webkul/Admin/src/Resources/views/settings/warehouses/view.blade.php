@@ -32,7 +32,8 @@
                 {!! view_render_event('admin.settings.warehouses.view.left.title.before', ['warehouse' => $warehouse]) !!}
 
                 <!-- Title -->
-                <h3 class="text-lg font-bold dark:text-white">
+                <!-- v-pre: admin-provided warehouse name must not be compiled as a Vue template (CSTI). -->
+                <h3 v-pre class="text-lg font-bold dark:text-white">
                     {{ $warehouse->name }}
                 </h3>
 

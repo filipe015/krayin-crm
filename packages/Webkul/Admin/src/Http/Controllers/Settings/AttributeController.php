@@ -102,7 +102,20 @@ class AttributeController extends Controller
 
         request()->merge(['quick_add' => $quickAdd]);
 
-        $attribute = $this->attributeRepository->update(request()->all(), $id);
+        /**
+         * Only what the edit screen may change. code, type and entity_type are fixed once the attribute
+         * exists, and is_user_defined is the guard that keeps system attributes from being deleted:
+         * none of them may come from the request.
+         */
+        $attribute = $this->attributeRepository->update(request()->only([
+            'name',
+            'quick_add',
+            'lookup_type',
+            'is_required',
+            'is_unique',
+            'validation',
+            'options',
+        ]), $id);
 
         Event::dispatch('settings.attribute.update.after', $attribute);
 

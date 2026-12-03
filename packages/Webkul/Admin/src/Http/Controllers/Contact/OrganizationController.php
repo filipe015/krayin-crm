@@ -74,6 +74,8 @@ class OrganizationController extends Controller
     {
         $organization = $this->organizationRepository->findOrFail($id);
 
+        $this->abortIfNotAuthorized($organization);
+
         return view('admin::contacts.organizations.edit', compact('organization'));
     }
 
@@ -82,6 +84,8 @@ class OrganizationController extends Controller
      */
     public function update(AttributeForm $request, int $id): RedirectResponse
     {
+        $this->abortIfNotAuthorized($this->organizationRepository->findOrFail($id));
+
         Event::dispatch('contacts.organization.update.before', $id);
 
         $organization = $this->organizationRepository->update(request()->all(), $id);
@@ -98,6 +102,8 @@ class OrganizationController extends Controller
      */
     public function destroy(int $id): JsonResponse
     {
+        $this->abortIfNotAuthorized($this->organizationRepository->findOrFail($id));
+
         try {
             Event::dispatch('contact.organization.delete.before', $id);
 
@@ -122,6 +128,13 @@ class OrganizationController extends Controller
     {
         $organizations = $this->organizationRepository->findWhereIn('id', $massDestroyRequest->input('indices'));
 
+        // Only the organizations the logged user may see (null = no restriction).
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
+            $organizations = $organizations->filter(fn ($organization) => in_array($organization->user_id, $userIds));
+        }
+
         foreach ($organizations as $organization) {
             Event::dispatch('contact.organization.delete.before', $organization);
 
@@ -133,5 +146,20 @@ class OrganizationController extends Controller
         return response()->json([
             'message' => trans('admin::app.contacts.organizations.index.delete-success'),
         ]);
+    }
+
+    /**
+     * Abort with 403 when the organization's owner is outside the logged user's view permission.
+     */
+    protected function abortIfNotAuthorized($organization): void
+    {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if (
+            $userIds !== null
+            && ! in_array($organization->user_id, $userIds)
+        ) {
+            abort(403);
+        }
     }
 }

@@ -9,6 +9,7 @@ use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Webkul\Automations\Support\RuleValidator;
 use Webkul\WhatsApp\Api\Models\ApiKey;
 use Webkul\WhatsApp\Api\Models\ApiWebhook;
 use Webkul\WhatsApp\Api\Support\WebhookEvents;
@@ -173,7 +174,12 @@ class ApiSettingController extends Controller
     {
         $data = $request->validate([
             'name'     => ['required', 'string', 'max:80'],
-            'url'      => ['required', 'url', 'max:500', 'regex:#^https?://#i'],
+            'url'      => ['required', 'url', 'max:500', 'regex:#^https?://#i', function (string $attribute, mixed $value, \Closure $fail) {
+                // Same check as automation webhooks: the host must resolve only to public addresses.
+                if (! RuleValidator::safeUrl((string) $value)) {
+                    $fail(trans('validation.url', ['attribute' => $attribute]));
+                }
+            }],
             'events'   => ['required', 'array', 'min:1'],
             'events.*' => [Rule::in(array_merge(WebhookEvents::EVENTS, ['*']))],
         ]);

@@ -127,22 +127,22 @@ class Activity extends AbstractEntity
     /**
      * Replace placeholders with values.
      */
-    public function replacePlaceholders(mixed $entity, string $content): string
+    public function replacePlaceholders(mixed $entity, string $content, string $context = self::CONTEXT_HTML): string
     {
-        $content = parent::replacePlaceholders($entity, $content);
+        $content = parent::replacePlaceholders($entity, $content, $context);
 
-        $value = '<ul style="padding-left: 18px;margin: 0;">';
+        $names = [];
 
         foreach ($entity->participants as $participant) {
-            $value .= '<li>'.($participant->user ? $participant->user->name : $participant->person->name).'</li>';
+            $names[] = (string) ($participant->user ? $participant->user->name : $participant->person->name);
         }
 
-        $value .= '</ul>';
+        // The list markup is ours; the names come from the CRM and are escaped.
+        $value = $context === self::CONTEXT_HTML
+            ? '<ul style="padding-left: 18px;margin: 0;">'.implode('', array_map(fn ($name) => '<li>'.e($name).'</li>', $names)).'</ul>'
+            : $this->encodePlaceholderValue(implode(', ', $names), $context);
 
-        return strtr($content, [
-            '{%'.$this->entityType.'.participants%}' => $value,
-            '{% '.$this->entityType.'.participants %}' => $value,
-        ]);
+        return $this->replacePlaceholder($content, 'participants', $value);
     }
 
     /**
@@ -225,7 +225,7 @@ class Activity extends AbstractEntity
                     try {
                         Mail::queue(new Common([
                             'to' => $activity->user->email,
-                            'subject' => $this->replacePlaceholders($activity, $emailTemplate->subject),
+                            'subject' => $this->replacePlaceholders($activity, $emailTemplate->subject, self::CONTEXT_TEXT),
                             'body' => $this->replacePlaceholders($activity, $emailTemplate->content),
                             'attachments' => [
                                 [
@@ -253,7 +253,7 @@ class Activity extends AbstractEntity
                                 'to' => $participant->user
                                     ? $participant->user->email
                                     : data_get($participant->person->emails, '*.value'),
-                                'subject' => $this->replacePlaceholders($activity, $emailTemplate->subject),
+                                'subject' => $this->replacePlaceholders($activity, $emailTemplate->subject, self::CONTEXT_TEXT),
                                 'body' => $this->replacePlaceholders($activity, $emailTemplate->content),
                                 'attachments' => [
                                     [

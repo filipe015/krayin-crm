@@ -51,12 +51,28 @@ class DataGridExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMap
                     in_array($index, ['emails', 'contact_numbers'])
                     && is_string($value)
                 ) {
-                    return $this->extractValuesFromJson($value);
+                    $value = $this->extractValuesFromJson($value);
                 }
 
-                return $value;
+                return $this->neutralizeFormula($value);
             })
             ->toArray();
+    }
+
+    /**
+     * Prefix string cells that spreadsheet apps would evaluate as a formula
+     * (CSV/formula injection) with a single quote so they render as text.
+     */
+    protected function neutralizeFormula(mixed $value): mixed
+    {
+        if (
+            is_string($value)
+            && preg_match('/^[=+\-@\t\r]/', $value)
+        ) {
+            return "'".$value;
+        }
+
+        return $value;
     }
 
     /**

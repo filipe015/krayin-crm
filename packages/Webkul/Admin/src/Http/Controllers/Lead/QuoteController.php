@@ -33,9 +33,11 @@ class QuoteController extends Controller
      */
     public function store($id)
     {
-        Event::dispatch('leads.quote.create.before');
+        $lead = $this->leadRepository->findOrFail($id);
 
-        $lead = $this->leadRepository->find($id);
+        $this->abortIfNotAuthorized($lead);
+
+        Event::dispatch('leads.quote.create.before');
 
         if (! $lead->quotes->contains(request('id'))) {
             $lead->quotes()->attach(request('id'));
@@ -57,9 +59,11 @@ class QuoteController extends Controller
      */
     public function delete($leadId)
     {
-        Event::dispatch('leads.quote.delete.before', $leadId);
+        $lead = $this->leadRepository->findOrFail($leadId);
 
-        $lead = $this->leadRepository->find($leadId);
+        $this->abortIfNotAuthorized($lead);
+
+        Event::dispatch('leads.quote.delete.before', $leadId);
 
         $lead->quotes()->detach(request('quote_id'));
 
@@ -68,6 +72,18 @@ class QuoteController extends Controller
         return response()->json([
             'message' => trans('admin::app.leads.view.quotes.destroy-success'),
         ], 200);
+    }
+
+    /**
+     * Aborts with a 403 unless the lead's owner is within the authorized user ids.
+     *
+     * @return void
+     */
+    protected function abortIfNotAuthorized($lead)
+    {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        abort_if($userIds !== null && ! in_array($lead->user_id, $userIds), 403);
     }
 
     /**

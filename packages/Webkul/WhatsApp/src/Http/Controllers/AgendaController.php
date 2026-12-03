@@ -241,7 +241,9 @@ class AgendaController extends Controller
     {
         $query = DB::table('activities')->where('id', $id)->where(fn ($inner) => $this->ofAgenda($inner, 'activities', true));
 
-        if ($authorized = bouncer()->getAuthorizedUserIds()) {
+        $authorized = bouncer()->getAuthorizedUserIds();
+
+        if ($authorized !== null) {
             $query->where(function ($inner) use ($authorized) {
                 $inner->whereIn('user_id', $authorized)
                     ->orWhereIn('id', DB::table('activity_participants')->whereIn('user_id', $authorized)->select('activity_id'));

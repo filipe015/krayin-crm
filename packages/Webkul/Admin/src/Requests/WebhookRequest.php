@@ -5,6 +5,7 @@ namespace Webkul\Admin\Requests;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Webkul\Automations\Support\RuleValidator;
 
 class WebhookRequest extends FormRequest
 {
@@ -28,7 +29,13 @@ class WebhookRequest extends FormRequest
             'entity_type' => 'required|string|max:255',
             'description' => 'nullable|string|max:255',
             'method' => 'required|string|max:255',
-            'end_point' => 'required|string|max:255',
+            'end_point' => ['required', 'string', 'max:255', function (string $attribute, mixed $value, \Closure $fail) {
+                // The destination must be a public http(s) address (no localhost / private network).
+                // Placeholders ({%entity.attribute%}) are allowed in the path or query, not in the host.
+                if (! RuleValidator::safeUrl(preg_replace('/\{%\s*[\w.]+\s*%\}/', 'x', (string) $value))) {
+                    $fail(trans('validation.url', ['attribute' => $attribute]));
+                }
+            }],
             'query_params' => 'nullable',
             'headers' => 'nullable',
             'payload_type' => [
