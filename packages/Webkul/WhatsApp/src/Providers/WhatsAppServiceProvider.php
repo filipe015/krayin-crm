@@ -8,6 +8,7 @@ use Illuminate\Support\ServiceProvider;
 use Webkul\WhatsApp\Console\FailStuckMessages;
 use Webkul\WhatsApp\Console\SendScheduledMessages;
 use Webkul\WhatsApp\Console\SyncAppointmentReminders;
+use Webkul\WhatsApp\Console\SyncMetaAds;
 
 class WhatsAppServiceProvider extends ServiceProvider
 {
@@ -97,13 +98,15 @@ class WhatsAppServiceProvider extends ServiceProvider
             ->group(__DIR__.'/../Routes/inbox.php');
 
         if ($this->app->runningInConsole()) {
-            $this->commands([FailStuckMessages::class, SendScheduledMessages::class, SyncAppointmentReminders::class]);
+            $this->commands([FailStuckMessages::class, SendScheduledMessages::class, SyncAppointmentReminders::class, SyncMetaAds::class]);
         }
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
             $schedule->command('whatsapp:fail-stuck-messages')->everyMinute()->withoutOverlapping();
             $schedule->command('whatsapp:send-scheduled')->everyMinute()->withoutOverlapping();
             $schedule->command('whatsapp:sync-reminders')->everyMinute()->withoutOverlapping();
+            // In the background: a history load takes minutes and must not delay the commands above.
+            $schedule->command('ads:sync-meta')->everyMinute()->withoutOverlapping(30)->runInBackground();
         });
     }
 }

@@ -182,4 +182,10 @@ return [
         'route' => 'admin.ads.settings',
         'sort'  => 1,
     ],
+    [
+        'key'   => 'ads.connections',
+        'name'  => 'whatsapp::app.acl.ads_connections',
+        'route' => ['admin.ads.connections.index', 'admin.ads.connections.list', 'admin.ads.connections.store', 'admin.ads.connections.facebook', 'admin.ads.connections.choose', 'admin.ads.connections.update', 'admin.ads.connections.sync', 'admin.ads.connections.destroy'],
+        'sort'  => 2,
+    ],
 ];

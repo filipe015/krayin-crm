@@ -52,7 +52,7 @@ final class EmbeddedSignup
                 ['client_id' => $this->appId, 'client_secret' => $this->appSecret, 'code' => $code],
             );
         } catch (ConnectionException) {
-            throw new CloudApiException('The WhatsApp server did not answer in time.', null, true);
+            throw new CloudApiException('Meta did not answer in time.', null, true);
         }
 
         $token = $response->json('access_token');

@@ -5,11 +5,12 @@ namespace Webkul\WhatsApp\Api\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
+use Webkul\WhatsApp\Api\Support\AdsIngest;
 use Webkul\WhatsApp\Api\Support\AdsPerformance;
 
 /**
- * Meta Ads data: an automation (n8n) pushes daily insights; the CRM reports spend against the leads.
+ * Meta Ads data: an automation may push daily insights (the CRM can also fetch them itself, see
+ * Support/MetaAdsSync); the CRM reports spend against the leads.
  */
 class AdsApiController extends ApiController
 {
@@ -36,47 +37,9 @@ class AdsApiController extends ApiController
             'rows.*.results'        => ['nullable', 'array'],
         ]);
 
-        $now = now();
+        $received = AdsIngest::store($data['rows']);
 
-        $rows = array_map(fn ($row) => [
-            'account_id'    => preg_replace('/^act_/', '', $row['account_id']),
-            'date'          => $row['date'],
-            'ad_id'         => $row['ad_id'],
-            'platform'      => mb_strtolower(trim((string) ($row['platform'] ?? ''))),
-            'funnel'        => isset($row['funnel']) && trim((string) $row['funnel']) !== '' ? trim($row['funnel']) : null,
-            'ad_name'       => $row['ad_name'] ?? null,
-            'adset_id'      => $row['adset_id'] ?? null,
-            'adset_name'    => $row['adset_name'] ?? null,
-            'campaign_id'   => $row['campaign_id'] ?? null,
-            'campaign_name' => $row['campaign_name'] ?? null,
-            'spend'         => round((float) ($row['spend'] ?? 0), 2),
-            'impressions'   => (int) ($row['impressions'] ?? 0),
-            'clicks'        => (int) ($row['clicks'] ?? 0),
-            'results'       => json_encode((object) array_map('floatval', (array) ($row['results'] ?? []))),
-            'created_at'    => $now,
-            'updated_at'    => $now,
-        ], $data['rows']);
-
-        // Rows sent before the platform breakdown existed (platform '') are replaced by the broken-down
-        // ones for the same ad and day, so spend is not counted twice.
-        foreach ($rows as $row) {
-            if ($row['platform'] !== '') {
-                DB::table('ad_insights_daily')
-                    ->where('account_id', $row['account_id'])
-                    ->where('date', $row['date'])
-                    ->where('ad_id', $row['ad_id'])
-                    ->where('platform', '')
-                    ->delete();
-            }
-        }
-
-        DB::table('ad_insights_daily')->upsert(
-            $rows,
-            ['account_id', 'date', 'ad_id', 'platform'],
-            ['funnel', 'ad_name', 'adset_id', 'adset_name', 'campaign_id', 'campaign_name', 'spend', 'impressions', 'clicks', 'results', 'updated_at'],
-        );
-
-        return $this->ok(['received' => count($rows)], [], 201);
+        return $this->ok(['received' => $received], [], 201);
     }
 
     public function performance(Request $request): JsonResponse
