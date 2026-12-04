@@ -49,6 +49,7 @@ class AiAgentController extends Controller
             'urls' => $session ? $this->urls($session) : ['page' => route('admin.ai-agent.index')],
             'sessionId' => $session?->id ?? 0,
             'canEdit' => bouncer()->hasPermission('ai-agent.edit'),
+            'recommended' => AiAgentClient::RECOMMENDED_MODELS,
         ]);
     }
 
@@ -103,6 +104,23 @@ class AiAgentController extends Controller
         }
 
         return response()->json(['message' => trans('whatsapp::app.ai_agent.connection.works')]);
+    }
+
+    /**
+     * The models to choose from, read from the provider with the typed key or the saved one.
+     */
+    public function models(Request $request, int $number): JsonResponse
+    {
+        $data = $this->connectionInput($request, 'nullable');
+        $agent = $this->agent($this->session($number));
+
+        try {
+            $models = AiAgentClient::models($data['provider'], $this->resolveKey($agent, $data));
+        } catch (AiAgentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['models' => $models]);
     }
 
     public function storeSource(Request $request, int $number): JsonResponse
@@ -218,15 +236,15 @@ class AiAgentController extends Controller
     }
 
     /**
-     * @return array{provider: string, model: string, api_key: ?string}
+     * @return array{provider: string, model?: ?string, api_key: ?string}
      */
-    private function connectionInput(Request $request): array
+    private function connectionInput(Request $request, string $model = 'required'): array
     {
         $request->merge(['api_key' => trim((string) $request->input('api_key')), 'model' => trim((string) $request->input('model'))]);
 
         return $request->validate([
             'provider' => ['required', Rule::in(AiAgent::PROVIDERS)],
-            'model' => ['required', 'string', self::MODEL_RULE],
+            'model' => [$model, 'string', self::MODEL_RULE],
             'api_key' => ['nullable', 'string', self::KEY_RULE],
         ]) + ['api_key' => null];
     }
@@ -317,6 +335,7 @@ class AiAgentController extends Controller
             'settings' => route('admin.ai-agent.settings.update', $id),
             'connection' => route('admin.ai-agent.connection.update', $id),
             'ping' => route('admin.ai-agent.connection.test', $id),
+            'models' => route('admin.ai-agent.connection.models', $id),
             'sources' => route('admin.ai-agent.sources.store', $id),
             'source' => route('admin.ai-agent.sources.update', $id + ['sourceId' => '__ID__']),
             'test' => route('admin.ai-agent.test', $id),

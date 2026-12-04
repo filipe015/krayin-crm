@@ -20,6 +20,17 @@ final class AiAgentClient
         'openrouter' => 'https://openrouter.ai/api/v1/chat/completions',
     ];
 
+    public const MODEL_URLS = [
+        'openai' => 'https://api.openai.com/v1/models',
+        'openrouter' => 'https://openrouter.ai/api/v1/models',
+    ];
+
+    /** Offered first, and alone while the provider's list has not been read. */
+    public const RECOMMENDED_MODELS = [
+        'openai' => ['gpt-4.1', 'gpt-4.1-mini', 'gpt-4o-mini'],
+        'openrouter' => ['openai/gpt-4.1', 'openai/gpt-4.1-mini', 'openai/gpt-4o-mini'],
+    ];
+
     /** Characters of active knowledge sent in each prompt; sources past it are left out whole. */
     public const KNOWLEDGE_LIMIT = 40000;
 
@@ -42,6 +53,41 @@ final class AiAgentClient
             'model' => $model,
             'messages' => [['role' => 'user', 'content' => 'ok']],
         ] + self::outputLimit($provider, 1));
+    }
+
+    /**
+     * The models of the provider the agent can use: they chat and take the JSON answer format.
+     *
+     * @return list<string>
+     *
+     * @throws AiAgentException
+     */
+    public static function models(string $provider, string $apiKey): array
+    {
+        $data = self::send($provider, $apiKey);
+
+        return collect($data['data'] ?? [])
+            ->filter(fn ($model) => is_array($model) && is_string($model['id'] ?? null) && self::chats($provider, $model))
+            ->pluck('id')
+            ->filter(fn (string $id) => preg_match('/^[A-Za-z0-9._:\/\-]{1,100}$/', $id) === 1)
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * OpenAI lists everything it has, so the choice is by name (dated snapshots are left out too);
+     * OpenRouter says what each model accepts.
+     */
+    private static function chats(string $provider, array $model): bool
+    {
+        if ($provider === 'openrouter') {
+            return in_array('response_format', (array) ($model['supported_parameters'] ?? []), true);
+        }
+
+        return preg_match('/^(gpt-(3\.5-turbo|4|5)|o[134])/', $model['id']) === 1
+            && preg_match('/audio|realtime|transcribe|tts|image|search|instruct|codex|deep-research|preview|-pro(-|$)|-\d{4}(-\d{2}-\d{2})?$/', $model['id']) === 0;
     }
 
     /**
@@ -144,18 +190,21 @@ final class AiAgentClient
     }
 
     /**
+     * With a payload it asks the chat; without one it reads the list of models.
+     *
      * @throws AiAgentException
      */
-    private static function send(string $provider, string $apiKey, array $payload): array
+    private static function send(string $provider, string $apiKey, ?array $payload = null): array
     {
-        $url = self::URLS[$provider] ?? throw new AiAgentException(trans('whatsapp::app.ai_agent.errors.provider'));
+        $url = ($payload === null ? self::MODEL_URLS : self::URLS)[$provider] ?? throw new AiAgentException(trans('whatsapp::app.ai_agent.errors.provider'));
 
         try {
-            $response = Http::withToken($apiKey)
+            $request = Http::withToken($apiKey)
                 ->acceptJson()
                 ->timeout(self::TIMEOUT)
-                ->connectTimeout(self::CONNECT_TIMEOUT)
-                ->post($url, $payload);
+                ->connectTimeout(self::CONNECT_TIMEOUT);
+
+            $response = $payload === null ? $request->get($url) : $request->post($url, $payload);
         } catch (ConnectionException) {
             throw new AiAgentException(trans('whatsapp::app.ai_agent.errors.unreachable'));
         }

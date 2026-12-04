@@ -11,6 +11,7 @@
         :labels="{{ Illuminate\Support\Js::from(trans('whatsapp::app.ai_agent')) }}"
         :can-edit="{{ Illuminate\Support\Js::from($canEdit) }}"
         :session-id="{{ Illuminate\Support\Js::from($sessionId) }}"
+        :recommended="{{ Illuminate\Support\Js::from($recommended) }}"
     >
         <div class="p-6 text-sm text-gray-500">@lang('whatsapp::app.ai_agent.loading')</div>
     </v-ai-agent>
@@ -260,24 +261,41 @@
 
                         <label class="aia-field">
                             @{{ labels.connection.provider }}
-                            <select v-model="connection.provider" :disabled="! canEdit">
+                            <select v-model="connection.provider" @change="providerChanged" :disabled="! canEdit">
                                 <option v-for="(name, key) in labels.connection.providers" :key="key" :value="key">@{{ name }}</option>
                             </select>
                         </label>
 
                         <label class="aia-field">
                             @{{ labels.connection.key }}
-                            <input type="password" v-model.trim="connection.api_key" autocomplete="new-password" :placeholder="state.agent.has_api_key ? labels.connection.key_saved : labels.connection.key_placeholder" :disabled="! canEdit">
+                            <input type="password" v-model.trim="connection.api_key" @change="loadModels" autocomplete="new-password" :placeholder="state.agent.has_api_key ? labels.connection.key_saved : labels.connection.key_placeholder" :disabled="! canEdit">
                         </label>
 
                         <p class="aia-sub">@{{ labels.connection.key_hint }}</p>
 
                         <label class="aia-field">
                             @{{ labels.connection.model }}
-                            <input type="text" v-model.trim="connection.model" maxlength="100" required :disabled="! canEdit">
+                            <select v-model="connection.model" required :disabled="! canEdit">
+                                <option value="" disabled>@{{ labels.connection.model_choose }}</option>
+                                <optgroup :label="labels.connection.model_recommended" v-if="recommendedModels.length">
+                                    <option v-for="id in recommendedModels" :key="id" :value="id">@{{ id }}</option>
+                                </optgroup>
+                                <optgroup :label="labels.connection.model_others" v-if="otherModels.length">
+                                    <option v-for="id in otherModels" :key="id" :value="id">@{{ id }}</option>
+                                </optgroup>
+                            </select>
                         </label>
 
                         <p class="aia-sub">@{{ labels.connection.model_hint }}</p>
+
+                        <template v-if="canEdit">
+                            <p class="aia-sub" role="status" v-if="loadingModels">@{{ labels.connection.models_loading }}</p>
+                            <p class="aia-sub" v-else-if="! canListModels">@{{ labels.connection.models_need_key }}</p>
+                            <p class="aia-problem" role="status" v-else-if="modelsProblem">@{{ format(labels.connection.models_failed, { message: modelsProblem }) }}</p>
+                            <div class="aia-actions" v-if="canListModels && ! loadingModels">
+                                <button type="button" class="aia-btn" @click="loadModels">@{{ labels.connection.models_refresh }}</button>
+                            </div>
+                        </template>
 
                         <div class="aia-actions" v-if="canEdit">
                             <button type="submit" class="aia-btn is-primary" :disabled="busy">@{{ busy ? labels.saving : labels.save }}</button>
@@ -388,6 +406,7 @@
                     urls: { type: Object, required: true },
                     labels: { type: Object, required: true },
                     canEdit: { type: Boolean, default: false },
+                    recommended: { type: Object, required: true },
                     sessionId: { type: Number, required: true },
                 },
 
@@ -404,6 +423,10 @@
                         editing: null,
                         pinging: false,
                         pingResult: null,
+                        models: [],
+                        modelsProblem: '',
+                        loadingModels: false,
+                        modelsRequest: 0,
                         message: '',
                         asking: false,
                         chat: [],
@@ -420,6 +443,27 @@
                 },
 
                 computed: {
+                    canListModels() {
+                        const agent = this.state.agent;
+
+                        return !! this.connection.api_key || (agent.has_api_key && this.connection.provider === agent.provider);
+                    },
+
+                    // While the provider's list has not been read, every recommended model is offered.
+                    recommendedModels() {
+                        const ids = this.recommended[this.connection.provider] || [];
+
+                        return this.models.length ? ids.filter(id => this.models.includes(id)) : ids;
+                    },
+
+                    // The chosen model stays selectable even when no list has it.
+                    otherModels() {
+                        const others = this.models.filter(id => ! this.recommendedModels.includes(id));
+                        const current = this.connection.model;
+
+                        return current && ! others.includes(current) && ! this.recommendedModels.includes(current) ? [current, ...others] : others;
+                    },
+
                     steps() {
                         const status = this.labels.overview.status;
                         const check = this.state.checklist;
@@ -450,6 +494,10 @@
                         this.tab = tab;
                         this.problem = '';
                         this.notice = '';
+
+                        if (tab === 'connection' && ! this.models.length) {
+                            this.loadModels();
+                        }
 
                         if (tab === 'history') {
                             this.loadRuns(1);
@@ -517,6 +565,48 @@
                         } finally {
                             this.pinging = false;
                             this.busy = false;
+                        }
+                    },
+
+                    providerChanged() {
+                        const agent = this.state.agent;
+
+                        this.models = [];
+                        this.modelsProblem = '';
+                        this.pingResult = null;
+                        this.connection.api_key = '';
+                        this.connection.model = this.connection.provider === agent.provider ? (agent.model || '') : '';
+                        this.loadModels();
+                    },
+
+                    async loadModels() {
+                        // A newer call (other key or provider) makes the answer of an older one useless.
+                        const request = ++this.modelsRequest;
+
+                        this.models = [];
+                        this.modelsProblem = '';
+                        this.loadingModels = false;
+
+                        if (! this.canEdit || ! this.canListModels) {
+                            return;
+                        }
+
+                        this.loadingModels = true;
+
+                        try {
+                            const { data } = await this.$axios.post(this.urls.models, { provider: this.connection.provider, api_key: this.connection.api_key });
+
+                            if (request === this.modelsRequest) {
+                                this.models = data.models;
+                            }
+                        } catch (error) {
+                            if (request === this.modelsRequest) {
+                                this.modelsProblem = this.errorOf(error);
+                            }
+                        } finally {
+                            if (request === this.modelsRequest) {
+                                this.loadingModels = false;
+                            }
                         }
                     },
 
