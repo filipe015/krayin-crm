@@ -90,6 +90,10 @@ class WhatsAppServiceProvider extends ServiceProvider
             ->group(__DIR__.'/../Routes/ads.php');
 
         Route::middleware(['web', 'admin_locale', 'user'])
+            ->prefix(config('app.admin_path').'/ai-agent')
+            ->group(__DIR__.'/../Routes/ai-agent.php');
+
+        Route::middleware(['web', 'admin_locale', 'user'])
             ->prefix(config('app.admin_path').'/settings/api')
             ->group(__DIR__.'/../Routes/api-settings.php');
 

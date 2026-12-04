@@ -188,4 +188,23 @@ return [
         'route' => ['admin.ads.connections.index', 'admin.ads.connections.list', 'admin.ads.connections.store', 'admin.ads.connections.facebook', 'admin.ads.connections.choose', 'admin.ads.connections.update', 'admin.ads.connections.sync', 'admin.ads.connections.destroy'],
         'sort'  => 2,
     ],
+    [
+        'key'   => 'ai-agent',
+        'name'  => 'whatsapp::app.acl.ai_agent',
+        'route' => ['admin.ai-agent.index', 'admin.ai-agent.runs'],
+        'sort'  => 9,
+    ], [
+        'key'   => 'ai-agent.edit',
+        'name'  => 'whatsapp::app.acl.ai_agent_edit',
+        'route' => [
+            'admin.ai-agent.settings.update',
+            'admin.ai-agent.connection.update',
+            'admin.ai-agent.connection.test',
+            'admin.ai-agent.sources.store',
+            'admin.ai-agent.sources.update',
+            'admin.ai-agent.sources.destroy',
+            'admin.ai-agent.test',
+        ],
+        'sort'  => 1,
+    ],
 ];
