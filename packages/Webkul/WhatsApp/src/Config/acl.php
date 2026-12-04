@@ -200,6 +200,7 @@ return [
             'admin.ai-agent.settings.update',
             'admin.ai-agent.connection.update',
             'admin.ai-agent.connection.test',
+            'admin.ai-agent.connection.models',
             'admin.ai-agent.sources.store',
             'admin.ai-agent.sources.update',
             'admin.ai-agent.sources.destroy',

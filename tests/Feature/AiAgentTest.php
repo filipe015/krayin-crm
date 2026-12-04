@@ -92,6 +92,7 @@ function aiRoutes(int $session, int $source): array
         ['putJson', route('admin.ai-agent.settings.update', $id), ['name' => 'Invasor']],
         ['putJson', route('admin.ai-agent.connection.update', $id), ['provider' => 'openai', 'model' => 'x', 'api_key' => AI_OTHER_KEY]],
         ['postJson', route('admin.ai-agent.connection.test', $id), ['provider' => 'openai', 'model' => 'x']],
+        ['postJson', route('admin.ai-agent.connection.models', $id), ['provider' => 'openai']],
         ['postJson', route('admin.ai-agent.sources.store', $id), ['type' => 'texto', 'title' => 'x', 'content' => 'y']],
         ['putJson', route('admin.ai-agent.sources.update', $id + ['sourceId' => $source]), ['title' => 'Invasor']],
         ['deleteJson', route('admin.ai-agent.sources.destroy', $id + ['sourceId' => $source]), []],
@@ -104,7 +105,7 @@ it('maps every route of the screen in the ACL', function () {
 
     $names = collect(Route::getRoutes()->getRoutes())->map->getName()->filter(fn ($name) => str_starts_with((string) $name, 'admin.ai-agent.'));
 
-    expect($names)->toHaveCount(9);
+    expect($names)->toHaveCount(10);
 
     foreach ($names as $name) {
         expect($mapped)->toHaveKey($name);
@@ -311,6 +312,57 @@ it('reports an unreachable provider', function () {
 
     $response = $this->postJson(route('admin.ai-agent.connection.test', ['number' => $session]), ['provider' => 'openai', 'model' => 'gpt-4o-mini'])
         ->assertStatus(422)->assertJsonPath('message', trans('whatsapp::app.ai_agent.errors.unreachable'));
+
+    expect($response->getContent())->not->toContain(AI_KEY);
+});
+
+it('lists only the OpenAI models the agent can chat with, using the saved key', function () {
+    $session = aiSession();
+    aiAgent($session);
+    $this->actingAs(aiUser(['ai-agent', 'ai-agent.edit']), 'user');
+
+    Http::fake(['api.openai.com/v1/models' => Http::response(['data' => array_map(fn (string $id) => ['id' => $id], [
+        'gpt-4o-mini', 'gpt-4.1', 'o3-mini', 'gpt-4.1-2025-04-14', 'gpt-4o-audio-preview', 'gpt-5-pro',
+        'text-embedding-3-small', 'whisper-1', 'dall-e-3', 'gpt-image-1', 'gpt-3.5-turbo-instruct', 'gpt-3.5-turbo-0125',
+    ])])]);
+
+    $this->postJson(route('admin.ai-agent.connection.models', ['number' => $session]), ['provider' => 'openai'])
+        ->assertOk()
+        ->assertExactJson(['models' => ['gpt-4.1', 'gpt-4o-mini', 'o3-mini']]);
+
+    Http::assertSent(fn (Request $request) => $request->method() === 'GET' && $request->hasHeader('Authorization', 'Bearer '.AI_KEY));
+});
+
+it('lists the OpenRouter models that take the JSON format, using the typed key and saving nothing', function () {
+    $session = aiSession();
+    $this->actingAs(aiUser(['ai-agent', 'ai-agent.edit']), 'user');
+
+    Http::fake(['openrouter.ai/api/v1/models' => Http::response(['data' => [
+        ['id' => 'openai/gpt-4.1', 'supported_parameters' => ['response_format', 'tools']],
+        ['id' => 'acme/no-json', 'supported_parameters' => ['tools']],
+        ['id' => 'bad id<script>', 'supported_parameters' => ['response_format']],
+    ]])]);
+
+    $this->postJson(route('admin.ai-agent.connection.models', ['number' => $session]), ['provider' => 'openrouter', 'api_key' => AI_OTHER_KEY])
+        ->assertOk()
+        ->assertExactJson(['models' => ['openai/gpt-4.1']]);
+
+    Http::assertSent(fn (Request $request) => $request->hasHeader('Authorization', 'Bearer '.AI_OTHER_KEY));
+    expect(AiAgent::where('whatsapp_session_id', $session)->exists())->toBeFalse();
+});
+
+it('never sends the saved key to the other provider to list models, nor repeats it on failure', function () {
+    $session = aiSession();
+    aiAgent($session);
+    $this->actingAs(aiUser(['ai-agent', 'ai-agent.edit']), 'user');
+    $url = route('admin.ai-agent.connection.models', ['number' => $session]);
+
+    $this->postJson($url, ['provider' => 'openrouter'])->assertStatus(422)->assertJsonValidationErrors('api_key');
+    Http::assertNothingSent();
+
+    Http::fake(['api.openai.com/v1/models' => Http::response(['error' => ['message' => 'bad key '.AI_KEY]], 401)]);
+
+    $response = $this->postJson($url, ['provider' => 'openai'])->assertStatus(422);
 
     expect($response->getContent())->not->toContain(AI_KEY);
 });

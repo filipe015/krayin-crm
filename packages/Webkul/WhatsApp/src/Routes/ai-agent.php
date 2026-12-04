@@ -13,6 +13,7 @@ Route::controller(AiAgentController::class)->group(function () {
         Route::put('settings', 'updateSettings')->name('admin.ai-agent.settings.update');
         Route::put('connection', 'updateConnection')->name('admin.ai-agent.connection.update');
         Route::post('connection/test', 'testConnection')->middleware('throttle:10,1,ai-agent-ping')->name('admin.ai-agent.connection.test');
+        Route::post('connection/models', 'models')->middleware('throttle:20,1,ai-agent-models')->name('admin.ai-agent.connection.models');
         Route::post('sources', 'storeSource')->name('admin.ai-agent.sources.store');
         Route::put('sources/{sourceId}', 'updateSource')->name('admin.ai-agent.sources.update');
         Route::delete('sources/{sourceId}', 'destroySource')->name('admin.ai-agent.sources.destroy');
