@@ -257,17 +257,35 @@ class ConversationApiController extends ApiController
             return $this->fail('no_phone', 'O lead não tem telefone.', 422);
         }
 
+        // A conversation opened by this very call must not outlive a refused send (unknown template,
+        // missing variables...): an empty chat would be left in the Inbox.
+        $created = $conversation->wasRecentlyCreated;
+
+        $response = $this->firstContact($conversation, $data);
+
+        if ($created && $response->getStatusCode() >= 400) {
+            $conversation->delete();
+        }
+
+        return $response;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data  validated request
+     */
+    private function firstContact(Conversation $conversation, array $data): JsonResponse
+    {
         if (($data['only_if_no_inbound'] ?? false) && $conversation->last_inbound_at !== null) {
             return $this->fail('already_replied', 'O lead já mandou mensagem: não há primeiro contato a fazer.', 409);
         }
 
-        $conversation = $this->conversation($conversation->id);
+        $checked = $this->conversation($conversation->id);
 
-        if ($conversation instanceof JsonResponse) {
-            return $conversation;
+        if ($checked instanceof JsonResponse) {
+            return $checked;
         }
 
-        return $this->deliverTemplate($conversation, $data);
+        return $this->deliverTemplate($checked, $data);
     }
 
     /**

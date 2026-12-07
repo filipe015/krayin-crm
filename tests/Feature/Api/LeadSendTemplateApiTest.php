@@ -132,7 +132,7 @@ it('skips the lead that already wrote when only_if_no_inbound is set', function 
     Bus::assertNotDispatched(SendWhatsAppMessage::class);
 });
 
-it('does not create a conversation when the check fails', function () {
+it('leaves no empty conversation behind when the template is refused', function () {
     $session = firstContactSession();
     $leadId = firstContactLead();
 
@@ -140,7 +140,37 @@ it('does not create a conversation when the check fails', function () {
         ->assertStatus(422)
         ->assertJsonPath('error', 'template_unavailable');
 
+    expect(Conversation::query()->where('session_id', $session->id)->count())->toBe(0);
     Bus::assertNotDispatched(SendWhatsAppMessage::class);
+});
+
+it('leaves no empty conversation behind when the variables are wrong', function () {
+    $session = firstContactSession();
+    $leadId = firstContactLead();
+
+    test()->postJson("/api/v1/leads/{$leadId}/send-template", firstContactBody($session, ['variables' => []]), firstContactHeaders())
+        ->assertStatus(422);
+
+    expect(Conversation::query()->where('session_id', $session->id)->count())->toBe(0);
+    Bus::assertNotDispatched(SendWhatsAppMessage::class);
+});
+
+it('keeps a conversation that already existed when the send is refused', function () {
+    $session = firstContactSession();
+    $leadId = firstContactLead();
+    $chat = Conversation::query()->forceCreate([
+        'canal_origem' => 'cloud',
+        'session_id' => $session->id,
+        'chat_id' => '5561900007701@c.us',
+        'contact_phone' => '5561900007701',
+        'lead_id' => $leadId,
+        'status' => 'open',
+    ]);
+
+    test()->postJson("/api/v1/leads/{$leadId}/send-template", firstContactBody($session, ['name' => 'nao_existe']), firstContactHeaders())
+        ->assertStatus(422);
+
+    expect(Conversation::query()->whereKey($chat->id)->exists())->toBeTrue();
 });
 
 it('applies the follow-up limits when asked', function () {
