@@ -17,6 +17,7 @@ use Webkul\WhatsApp\Models\QuickReply;
 use Webkul\WhatsApp\Models\Session;
 use Webkul\WhatsApp\Models\TemplateVariableMap;
 use Webkul\WhatsApp\Support\ConversationWindow;
+use Webkul\WhatsApp\Support\LeadConversation;
 use Webkul\WhatsApp\Support\TemplateVariables;
 
 /**
@@ -200,6 +201,80 @@ class ConversationApiController extends ApiController
             return $conversation;
         }
 
+        return $this->deliverTemplate($conversation, $data);
+    }
+
+    /**
+     * First contact by template: opens (or reuses) the lead's conversation on the official number
+     * and sends an approved template. The way to reach a lead that never wrote, since only an
+     * existing conversation could receive a template before.
+     *
+     * "only_if_no_inbound" skips the lead that already answered (409 already_replied), so the
+     * automation can wait a while and call this only for those who did not write.
+     */
+    public function sendTemplateToLead(Request $request, int $id): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:512'],
+            'language' => ['required', 'string', 'max:20'],
+            'variables' => ['nullable', 'array', 'max:20'],
+            'variables.*' => ['nullable', 'string', 'max:1024'],
+            'followup' => ['nullable', 'boolean'],
+            'only_if_no_inbound' => ['nullable', 'boolean'],
+            'session_id' => ['nullable', 'integer'],
+        ]);
+
+        $lead = Lead::query()->with(['person', 'user:id,name'])->findOrFail($id);
+
+        $session = Session::query()
+            ->where('channel', 'cloud')
+            ->when($data['session_id'] ?? null, fn ($q, $v) => $q->whereKey((int) $v))
+            ->orderBy('id')
+            ->first();
+
+        if ($session === null) {
+            return $this->fail('no_number', 'Nenhum número oficial conectado.', 404);
+        }
+
+        if ($session->status !== 'WORKING') {
+            return $this->fail('session_offline', 'O número está desconectado.', 409);
+        }
+
+        if (LeadConversation::phoneOf($lead) === null) {
+            return $this->fail('no_phone', 'O lead não tem telefone.', 422);
+        }
+
+        // Look before creating anything: a lead that already wrote needs no first contact.
+        $existing = Conversation::query()->where('session_id', $session->id)->where('lead_id', $lead->id)->orderByDesc('id')->first();
+
+        if (($data['only_if_no_inbound'] ?? false) && $existing?->last_inbound_at !== null) {
+            return $this->fail('already_replied', 'O lead já mandou mensagem: não há primeiro contato a fazer.', 409);
+        }
+
+        $conversation = LeadConversation::for($lead, $session);
+
+        if ($conversation === null) {
+            return $this->fail('no_phone', 'O lead não tem telefone.', 422);
+        }
+
+        if (($data['only_if_no_inbound'] ?? false) && $conversation->last_inbound_at !== null) {
+            return $this->fail('already_replied', 'O lead já mandou mensagem: não há primeiro contato a fazer.', 409);
+        }
+
+        $conversation = $this->conversation($conversation->id);
+
+        if ($conversation instanceof JsonResponse) {
+            return $conversation;
+        }
+
+        return $this->deliverTemplate($conversation, $data);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data  validated name, language, variables and followup
+     */
+    private function deliverTemplate(Conversation $conversation, array $data): JsonResponse
+    {
         if ($blocked = $this->followupBlock($conversation, (bool) ($data['followup'] ?? false))) {
             return $blocked;
         }

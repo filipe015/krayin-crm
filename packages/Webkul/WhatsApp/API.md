@@ -49,6 +49,7 @@ enviado passa pela Inbox (a equipe vê lá, com remetente "Follow-up automático
 | `GET /whatsapp-templates` | modelos aprovados e suportados, com `variables` e `sources` (o significado de cada `{{n}}`) |
 | `POST /conversations/{id}/send-text` | `text`, `followup?`. No oficial, só com a janela aberta (senão 409 `window_closed`); no WAHA não há janela. Conversa só com LID também é aceita no WAHA |
 | `POST /conversations/{id}/send-template` | `name`, `language`, `variables?` (se omitidas, usa o significado salvo do modelo com os dados do lead), `followup?`. Só no oficial (no WAHA, 422 `not_cloud`) |
+| `POST /leads/{id}/send-template` | **Primeiro contato** com um lead que ainda não tem conversa: abre (ou reaproveita) a conversa do telefone do lead no número oficial e envia o modelo. Corpo: `name`, `language`, `variables?`, `followup?` e `only_if_no_inbound?` (se o lead já mandou mensagem, 409 `already_replied`, nada é enviado), `session_id?` (padrão: o primeiro número oficial). Erros: 404 `no_number` (sem número oficial), 409 `session_offline`, 422 `no_phone` (lead sem telefone), 422 `template_unavailable`. O envio aparece na Inbox como os demais |
 
 **Trava de follow-up** (vale quando `followup: true`; 409 com o código em `error`), por canal, configurável em
 `config/whatsapp.php` (`api_followup`) ou nas variáveis de ambiente:
