@@ -210,7 +210,23 @@ it('falls back to the app webhook when Meta refuses the per-account callback', f
         ->and(Session::query()->where('external_id', ES_PHONE_ID)->firstOrFail()->credentials['webhook_override'])->toBeFalse();
 });
 
+it('writes in the server log what the browser saw during the signup', function () {
+    $log = \Illuminate\Support\Facades\Log::spy();
+
+    test()->actingAs(getDefaultAdmin(), 'user')
+        ->postJson(route('admin.whatsapp.connections.cloud.report'), ['step' => 'popup', 'event' => 'CANCEL', 'current_step' => 'PHONE_NUMBER_SETUP', 'ignored' => 'x'])
+        ->assertNoContent();
+
+    $log->shouldHaveReceived('warning')->once()->with('WhatsApp Embedded Signup: browser', ['step' => 'popup', 'event' => 'CANCEL', 'current_step' => 'PHONE_NUMBER_SETUP']);
+
+    test()->actingAs(getDefaultAdmin(), 'user')
+        ->postJson(route('admin.whatsapp.connections.cloud.report'), ['step' => 'anything'])
+        ->assertStatus(422);
+});
+
 it('stores nothing and answers in Portuguese when Meta refuses the code', function () {
+    $log = \Illuminate\Support\Facades\Log::spy();
+
     esFakeGraph(['graph.facebook.com/v23.0/oauth/access_token*' => Http::response(['error' => ['message' => 'This authorization code has expired.', 'code' => 100]], 400)]);
 
     $response = esConnect()->assertStatus(422);
@@ -218,6 +234,8 @@ it('stores nothing and answers in Portuguese when Meta refuses the code', functi
     expect($response->json('message'))->toContain('A Meta não aceitou a autorização')
         ->and($response->getContent())->not->toContain(ES_SECRET)
         ->and(Session::query()->where('external_id', ES_PHONE_ID)->exists())->toBeFalse();
+
+    $log->shouldHaveReceived('warning')->once()->with('WhatsApp Embedded Signup: code_refused', ['reason' => 'This authorization code has expired.']);
 });
 
 it('refuses the signup when the environment is not configured or the ids are missing', function () {
@@ -278,6 +296,7 @@ it('needs the connections permission', function () {
     $payload = ['code' => 'one-time-code-from-the-popup', 'waba_id' => ES_WABA_ID, 'phone_number_id' => ES_PHONE_ID];
 
     test()->actingAs($user, 'user')->postJson(route('admin.whatsapp.connections.cloud.embedded'), $payload)->assertStatus(401);
+    test()->actingAs($user, 'user')->postJson(route('admin.whatsapp.connections.cloud.report'), ['step' => 'start'])->assertStatus(401);
     test()->actingAs($user, 'user')->getJson(route('admin.whatsapp.templates.list'))->assertStatus(401);
     test()->actingAs($user, 'user')->postJson(route('admin.whatsapp.templates.store'), [])->assertStatus(401);
 
