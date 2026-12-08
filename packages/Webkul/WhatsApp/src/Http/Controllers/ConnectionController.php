@@ -5,7 +5,9 @@ namespace Webkul\WhatsApp\Http\Controllers;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Http\Client\Factory;
 use Webkul\WhatsApp\Channels\Cloud\CloudApiException;
 use Webkul\WhatsApp\Channels\Cloud\CloudClient;
@@ -33,6 +35,7 @@ class ConnectionController extends Controller
                 'code'   => route('admin.whatsapp.connections.code', ['id' => '__ID__']),
                 'cloudConnect'    => route('admin.whatsapp.connections.cloud.connect'),
                 'cloudEmbedded'   => route('admin.whatsapp.connections.cloud.embedded'),
+                'cloudReport'     => route('admin.whatsapp.connections.cloud.report'),
                 'templates'       => route('admin.whatsapp.templates.index'),
                 'cloudRefresh'    => route('admin.whatsapp.connections.cloud.refresh', ['id' => '__ID__']),
                 'cloudDisconnect' => route('admin.whatsapp.connections.cloud.disconnect', ['id' => '__ID__']),
@@ -168,6 +171,8 @@ class ConnectionController extends Controller
         try {
             $token = EmbeddedSignup::fromConfig()->exchangeCode($data['code']);
         } catch (CloudApiException $exception) {
+            $this->logSignup('code_refused', ['reason' => $exception->getMessage()]);
+
             return response()->json(['message' => trans('whatsapp::app.connections.es_code_failed', ['reason' => $exception->getMessage()])], 422);
         }
 
@@ -184,12 +189,16 @@ class ConnectionController extends Controller
             $phoneNumberId = ($data['phone_number_id'] ?? null) ?: $this->businessAppNumber($client(''));
 
             if (! $phoneNumberId) {
+                $this->logSignup('number_not_found');
+
                 return response()->json(['message' => trans('whatsapp::app.connections.es_number_not_found')], 422);
             }
 
             $client = $client($phoneNumberId);
             $profile = $client->profile();
         } catch (CloudApiException $exception) {
+            $this->logSignup('number_failed', ['reason' => $exception->getMessage()]);
+
             return response()->json(['message' => trans('whatsapp::app.connections.es_number_failed', ['reason' => $exception->getMessage()])], 422);
         }
 
@@ -248,12 +257,41 @@ class ConnectionController extends Controller
             'webhook_override' => $subscription['override'],
         ]);
 
+        $this->logSignup('connected', ['session' => $session->id, 'coexistence' => $coexistence, 'warnings' => $warnings]);
+
         return response()->json([
             'data'       => $this->cloudData($session),
             'subscribed' => $subscription['subscribed'],
             'registered' => $registered,
             'warnings'   => $warnings,
         ], 201);
+    }
+
+    /**
+     * What happened in the browser during Embedded Signup. The server only hears of a signup
+     * that reaches the end, so without this a popup that never reports back leaves no trace.
+     */
+    public function reportEmbedded(Request $request): Response
+    {
+        $this->logSignup('browser', $request->validate([
+            'step'         => ['required', 'string', 'in:start,popup,login,no_number,post_failed'],
+            'event'        => ['nullable', 'string', 'max:80'],
+            'current_step' => ['nullable', 'string', 'max:80'],
+            'error'        => ['nullable', 'string', 'max:300'],
+            'has_code'     => ['nullable', 'boolean'],
+            'has_waba'     => ['nullable', 'boolean'],
+            'has_number'   => ['nullable', 'boolean'],
+        ]));
+
+        return response()->noContent();
+    }
+
+    /**
+     * Never receives the code, the token or a secret. Warning level so that it is always written.
+     */
+    private function logSignup(string $outcome, array $context = []): void
+    {
+        Log::warning('WhatsApp Embedded Signup: '.$outcome, $context);
     }
 
     /**
