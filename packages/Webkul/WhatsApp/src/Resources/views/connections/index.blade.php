@@ -501,7 +501,7 @@
 
                         this.esListener = (event) => {
                             // Only Meta's own windows may report a signup.
-                            if (! /^https:\/\/([a-z0-9-]+\.)*facebook\.com$/.test(event.origin) || ! this.esSession) {
+                            if (! /^https:\/\/([a-z0-9-]+\.)*facebook\.com$/.test(event.origin)) {
                                 return;
                             }
 
@@ -519,6 +519,18 @@
 
                             const data = payload.data || {};
 
+                            this.reportSignup('popup', {
+                                event: String(payload.event || '').slice(0, 80),
+                                current_step: String(data.current_step || '').slice(0, 80),
+                                error: String(data.error_message || '').slice(0, 300),
+                                has_waba: !! data.waba_id,
+                                has_number: !! data.phone_number_id,
+                            });
+
+                            if (! this.esSession) {
+                                return;
+                            }
+
                             if (payload.event === 'CANCEL') {
                                 this.esSession.cancelled = true;
                                 this.esSession.error = data.error_message || null;
@@ -532,6 +544,16 @@
                         };
 
                         window.addEventListener('message', this.esListener);
+                    },
+
+                    // Leaves a trace in the server log; it must never get in the way of the signup.
+                    reportSignup(step, details = {}) {
+                        this.$axios.post(this.urls.cloudReport, { step, ...details }).catch(() => {});
+                    },
+
+                    // The result is at the top of the page, far from the button that was clicked.
+                    showSignupResult() {
+                        this.$nextTick(() => document.querySelector('.wa-conn-error, .wa-conn-ok')?.scrollIntoView({ block: 'center' }));
                     },
 
                     async startEmbeddedSignup() {
@@ -561,8 +583,12 @@
                             extras.featureType = 'whatsapp_business_app_onboarding';
                         }
 
+                        this.reportSignup('start', { event: this.esForm.coexistence ? 'coexistence' : 'standard' });
+
                         // The SDK refuses an async callback, hence the plain function.
                         FB.login((response) => {
+                            this.reportSignup('login', { has_code: !! response?.authResponse?.code });
+
                             if (this.esSession !== session) {
                                 return;
                             }
@@ -596,6 +622,7 @@
                             this.esSession = null;
                             this.esBusy = false;
                             this.notice = session.error ? this.labels.es_error_meta.replace(':reason', session.error) : this.labels.es_cancelled;
+                            this.showSignupResult();
 
                             return;
                         }
@@ -612,6 +639,8 @@
                                 this.esSession = null;
                                 this.esBusy = false;
                                 this.notice = this.labels.es_no_number;
+                                this.reportSignup('no_number', { event: session.event, has_waba: !! session.waba_id, has_number: !! session.phone_number_id });
+                                this.showSignupResult();
                             }
 
                             return;
@@ -641,9 +670,11 @@
                             await this.load({ quiet: true });
                         } catch (error) {
                             this.notice = (error.response && error.response.data && (error.response.data.message || Object.values(error.response.data.errors || {}).flat()[0])) || this.labels.generic_error;
+                            this.reportSignup('post_failed', { error: `${error.response?.status || ''} ${this.notice}`.slice(0, 300) });
                         } finally {
                             this.esSession = null;
                             this.esBusy = false;
+                            this.showSignupResult();
                         }
                     },
 
