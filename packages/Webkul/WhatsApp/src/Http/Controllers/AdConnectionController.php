@@ -3,6 +3,7 @@
 namespace Webkul\WhatsApp\Http\Controllers;
 
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -41,7 +42,7 @@ class AdConnectionController extends Controller
             ],
             'login'       => [
                 'ready'    => self::loginConfigured(),
-                'appId'    => (string) config('whatsapp.cloud.app_id'),
+                'appId'    => self::loginApp()['id'],
                 'configId' => (string) config('whatsapp.ads.config_id'),
                 'version'  => (string) config('whatsapp.cloud.graph_version', 'v23.0'),
             ],
@@ -66,7 +67,9 @@ class AdConnectionController extends Controller
         $request->session()->forget(self::PENDING);
 
         try {
-            $token = EmbeddedSignup::fromConfig()->exchangeCode($data['code']);
+            $app = self::loginApp();
+            $token = (new EmbeddedSignup(app(Factory::class), $app['id'], $app['secret'], (string) config('whatsapp.cloud.graph_version', 'v23.0')))
+                ->exchangeCode($data['code']);
             $accounts = MetaAdsClient::withToken($token)->grantedAccounts();
         } catch (CloudApiException|MetaAdsException $e) {
             return response()->json(['message' => trans('whatsapp::app.ads_connections.fb_failed', ['reason' => $e->getMessage()])], 422);
@@ -187,9 +190,23 @@ class AdConnectionController extends Controller
 
     private static function loginConfigured(): bool
     {
-        return filled(config('whatsapp.cloud.app_id'))
-            && filled(config('whatsapp.cloud.app_secret'))
-            && filled(config('whatsapp.ads.config_id'));
+        $app = self::loginApp();
+
+        return $app['id'] !== '' && $app['secret'] !== '' && filled(config('whatsapp.ads.config_id'));
+    }
+
+    /**
+     * The Meta app behind the ads login: its own pair when either half is set, otherwise the
+     * WhatsApp one. Never mixed, so one app's secret is not sent along with another app's id.
+     *
+     * @return array{id: string, secret: string}
+     */
+    private static function loginApp(): array
+    {
+        $own = filled(config('whatsapp.ads.app_id')) || filled(config('whatsapp.ads.app_secret'));
+        $from = $own ? 'whatsapp.ads' : 'whatsapp.cloud';
+
+        return ['id' => (string) config($from.'.app_id'), 'secret' => (string) config($from.'.app_secret')];
     }
 
     private function connect(string $accountId, ?string $name, string $token, string $funnelRule): void

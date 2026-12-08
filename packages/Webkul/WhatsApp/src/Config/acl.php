@@ -51,6 +51,7 @@ return [
             'admin.whatsapp.connections.action',
             'admin.whatsapp.connections.cloud.connect',
             'admin.whatsapp.connections.cloud.embedded',
+            'admin.whatsapp.connections.cloud.report',
             'admin.whatsapp.connections.cloud.refresh',
             'admin.whatsapp.connections.cloud.disconnect',
             'admin.whatsapp.button-rules.list',

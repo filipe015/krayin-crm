@@ -36,6 +36,7 @@ Route::get('connections/list', [ConnectionController::class, 'list'])->name('adm
 Route::get('connections/{id}/qr', [ConnectionController::class, 'qr'])->name('admin.whatsapp.connections.qr');
 Route::post('connections/cloud', [ConnectionController::class, 'connectCloud'])->name('admin.whatsapp.connections.cloud.connect');
 Route::post('connections/cloud/embedded', [ConnectionController::class, 'connectEmbedded'])->name('admin.whatsapp.connections.cloud.embedded');
+Route::post('connections/cloud/embedded/report', [ConnectionController::class, 'reportEmbedded'])->name('admin.whatsapp.connections.cloud.report');
 Route::post('connections/{id}/cloud/refresh', [ConnectionController::class, 'refreshCloud'])->name('admin.whatsapp.connections.cloud.refresh');
 Route::post('connections/{id}/cloud/disconnect', [ConnectionController::class, 'disconnectCloud'])->name('admin.whatsapp.connections.cloud.disconnect');
 Route::post('connections/{id}/code', [ConnectionController::class, 'code'])->name('admin.whatsapp.connections.code');

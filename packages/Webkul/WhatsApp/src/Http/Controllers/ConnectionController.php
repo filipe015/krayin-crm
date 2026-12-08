@@ -5,7 +5,9 @@ namespace Webkul\WhatsApp\Http\Controllers;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Http\Client\Factory;
 use Webkul\WhatsApp\Channels\Cloud\CloudApiException;
 use Webkul\WhatsApp\Channels\Cloud\CloudClient;
@@ -33,6 +35,7 @@ class ConnectionController extends Controller
                 'code'   => route('admin.whatsapp.connections.code', ['id' => '__ID__']),
                 'cloudConnect'    => route('admin.whatsapp.connections.cloud.connect'),
                 'cloudEmbedded'   => route('admin.whatsapp.connections.cloud.embedded'),
+                'cloudReport'     => route('admin.whatsapp.connections.cloud.report'),
                 'templates'       => route('admin.whatsapp.templates.index'),
                 'cloudRefresh'    => route('admin.whatsapp.connections.cloud.refresh', ['id' => '__ID__']),
                 'cloudDisconnect' => route('admin.whatsapp.connections.cloud.disconnect', ['id' => '__ID__']),
@@ -156,7 +159,7 @@ class ConnectionController extends Controller
     {
         $data = $request->validate([
             'code'            => ['required', 'string', 'min:10', 'max:4000'],
-            'phone_number_id' => ['required', 'string', 'regex:/^\d{5,25}$/'],
+            'phone_number_id' => ['required_unless:event,FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING', 'nullable', 'string', 'regex:/^\d{5,25}$/'],
             'waba_id'         => ['required', 'string', 'regex:/^\d{5,25}$/'],
             'event'           => ['nullable', 'string', 'max:80'],
             'pin'             => ['nullable', 'string', 'regex:/^\d{6}$/'],
@@ -168,20 +171,34 @@ class ConnectionController extends Controller
         try {
             $token = EmbeddedSignup::fromConfig()->exchangeCode($data['code']);
         } catch (CloudApiException $exception) {
+            $this->logSignup('code_refused', ['reason' => $exception->getMessage()]);
+
             return response()->json(['message' => trans('whatsapp::app.connections.es_code_failed', ['reason' => $exception->getMessage()])], 422);
         }
 
-        $client = new CloudClient(
+        $client = fn (string $phoneNumberId) => new CloudClient(
             app(Factory::class),
             $token,
-            $data['phone_number_id'],
+            $phoneNumberId,
             $data['waba_id'],
             (string) config('whatsapp.cloud.graph_version', 'v23.0'),
         );
 
         try {
+            // In coexistence Meta's popup reports only the account; the number is read from it.
+            $phoneNumberId = ($data['phone_number_id'] ?? null) ?: $this->businessAppNumber($client(''));
+
+            if (! $phoneNumberId) {
+                $this->logSignup('number_not_found');
+
+                return response()->json(['message' => trans('whatsapp::app.connections.es_number_not_found')], 422);
+            }
+
+            $client = $client($phoneNumberId);
             $profile = $client->profile();
         } catch (CloudApiException $exception) {
+            $this->logSignup('number_failed', ['reason' => $exception->getMessage()]);
+
             return response()->json(['message' => trans('whatsapp::app.connections.es_number_failed', ['reason' => $exception->getMessage()])], 422);
         }
 
@@ -189,7 +206,7 @@ class ConnectionController extends Controller
         // registering it would be refused. Any other number must be registered once.
         $coexistence = ($data['event'] ?? null) === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING';
 
-        $session = $this->storeCloud($data['phone_number_id'], $data['waba_id'], $token, $profile, $data['name'] ?? null, [
+        $session = $this->storeCloud($phoneNumberId, $data['waba_id'], $token, $profile, $data['name'] ?? null, [
             'onboarding'  => 'embedded_signup',
             'coexistence' => $coexistence,
         ]);
@@ -200,6 +217,23 @@ class ConnectionController extends Controller
 
         if (! $subscription['subscribed']) {
             $warnings[] = trans('whatsapp::app.connections.cloud_not_subscribed');
+        }
+
+        // Meta wants both syncs asked within 24 hours, or the number has to be connected again.
+        if ($coexistence && $subscription['subscribed']) {
+            $syncError = null;
+
+            foreach (['smb_app_state_sync', 'history'] as $type) {
+                try {
+                    $client->syncBusinessApp($type);
+                } catch (CloudApiException $exception) {
+                    $syncError = $exception->getMessage();
+                }
+            }
+
+            if ($syncError !== null) {
+                $warnings[] = trans('whatsapp::app.connections.es_sync_failed', ['reason' => $syncError]);
+            }
         }
 
         $registered = $coexistence || strtoupper((string) ($profile['platform_type'] ?? '')) === 'CLOUD_API';
@@ -223,12 +257,55 @@ class ConnectionController extends Controller
             'webhook_override' => $subscription['override'],
         ]);
 
+        $this->logSignup('connected', ['session' => $session->id, 'coexistence' => $coexistence, 'warnings' => $warnings]);
+
         return response()->json([
             'data'       => $this->cloudData($session),
             'subscribed' => $subscription['subscribed'],
             'registered' => $registered,
             'warnings'   => $warnings,
         ], 201);
+    }
+
+    /**
+     * What happened in the browser during Embedded Signup. The server only hears of a signup
+     * that reaches the end, so without this a popup that never reports back leaves no trace.
+     */
+    public function reportEmbedded(Request $request): Response
+    {
+        $this->logSignup('browser', $request->validate([
+            'step'         => ['required', 'string', 'in:start,popup,login,no_number,post_failed'],
+            'event'        => ['nullable', 'string', 'max:80'],
+            'current_step' => ['nullable', 'string', 'max:80'],
+            'error'        => ['nullable', 'string', 'max:300'],
+            'has_code'     => ['nullable', 'boolean'],
+            'has_waba'     => ['nullable', 'boolean'],
+            'has_number'   => ['nullable', 'boolean'],
+        ]));
+
+        return response()->noContent();
+    }
+
+    /**
+     * Never receives the code, the token or a secret. Warning level so that it is always written.
+     */
+    private function logSignup(string $outcome, array $context = []): void
+    {
+        Log::warning('WhatsApp Embedded Signup: '.$outcome, $context);
+    }
+
+    /**
+     * The account's number that lives on the WhatsApp Business app; null unless exactly one fits.
+     *
+     * @throws CloudApiException
+     */
+    private function businessAppNumber(CloudClient $client): ?string
+    {
+        $numbers = collect($client->phoneNumbers());
+        $onApp = $numbers->where('is_on_biz_app', true);
+        $candidates = $onApp->isNotEmpty() ? $onApp : $numbers;
+
+        return $candidates->count() === 1 ? (string) $candidates->first()['id'] : null;
     }
 
     /**

@@ -13,8 +13,10 @@ return [
         'graph_version' => env('WHATSAPP_CLOUD_GRAPH_VERSION', 'v23.0'),
 
         // Embedded Signup ("Conectar com WhatsApp"): the Meta app and its signup configuration.
-        // The app secret above is the same one that trades the signup code for the token.
-        'app_id'       => env('META_APP_ID'),
+        // The app secret above also trades the signup code for the token, unless this app is not
+        // the one behind it: then META_APP_SECRET (or the ads secret, if the ads use this app).
+        'app_id' => env('META_APP_ID'),
+        'signup_app_secret' => env('META_APP_SECRET'),
         'es_config_id' => env('META_ES_CONFIG_ID'),
 
         // Default of the "my number is already on the WhatsApp Business app" option (coexistence).
@@ -26,9 +28,12 @@ return [
     ],
 
     // Anúncios → "Conectar com Facebook": a Facebook Login for Business configuration with a
-    // system-user token and the ads_read permission, in the same Meta app as above.
+    // system-user token and the ads_read permission. It uses the Meta app above unless the pair
+    // below is set: then the ads have their own app and the WhatsApp secret stays untouched.
     'ads' => [
-        'config_id' => env('META_ADS_CONFIG_ID'),
+        'app_id'     => env('META_ADS_APP_ID'),
+        'app_secret' => env('META_ADS_APP_SECRET'),
+        'config_id'  => env('META_ADS_CONFIG_ID'),
     ],
 
     // Key the super-admin panel sends (X-Control-Key) to read health and usage. At least 24

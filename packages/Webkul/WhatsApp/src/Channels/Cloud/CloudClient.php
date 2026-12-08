@@ -249,6 +249,29 @@ final class CloudClient
     }
 
     /**
+     * Numbers of the business account.
+     *
+     * @return array<int, array<string, mixed>>
+     *
+     * @throws CloudApiException
+     */
+    public function phoneNumbers(): array
+    {
+        return (array) ($this->request('GET', $this->requireWaba().'/phone_numbers', ['fields' => 'id,is_on_biz_app'])['data'] ?? []);
+    }
+
+    /**
+     * Coexistence: asks Meta to send the WhatsApp Business app's contacts or history through
+     * the webhook. Each is accepted once per signup.
+     *
+     * @throws CloudApiException
+     */
+    public function syncBusinessApp(string $type): void
+    {
+        $this->request('POST', $this->phoneNumberId.'/smb_app_data', ['messaging_product' => 'whatsapp', 'sync_type' => $type]);
+    }
+
+    /**
      * @throws CloudApiException
      */
     private function requireWaba(): string

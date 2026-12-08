@@ -496,6 +496,7 @@ modelos de mensagem". Sem migration nova.
 | `META_APP_ID` | ID do app da Meta (público; usado pelo SDK do Facebook) |
 | `META_ES_CONFIG_ID` | ID da configuração do Embedded Signup (Login do Facebook para Empresas → Configurações) |
 | `WHATSAPP_CLOUD_APP_SECRET` | a mesma chave secreta do app já usada no webhook; também troca o `code` pelo token |
+| `META_APP_SECRET` | só quando o app acima **não é** o do `WHATSAPP_CLOUD_APP_SECRET`: a chave secreta dele. Dispensável se `META_ADS_APP_ID` é o mesmo `META_APP_ID` (vale a `META_ADS_APP_SECRET`). O webhook aceita as duas assinaturas; **não troque** a chave antiga |
 | `META_ES_COEXISTENCE` | opcional, padrão `true`: a opção de coexistência já vem marcada |
 | `WHATSAPP_CLOUD_WEBHOOK_OVERRIDE` | opcional, padrão `true`: pedir à Meta o webhook por conta apontando para esta instalação |
 
@@ -704,9 +705,12 @@ Para o botão aparecer, a instalação precisa de:
 
 | Variável | Para quê |
 | --- | --- |
-| `META_APP_ID` | o mesmo app do Embedded Signup do WhatsApp |
-| `WHATSAPP_CLOUD_APP_SECRET` | a chave secreta desse app; troca o `code` pelo token |
 | `META_ADS_CONFIG_ID` | ID da configuração do Login do Facebook para Empresas criada para anúncios |
+| `META_APP_ID` e `WHATSAPP_CLOUD_APP_SECRET` | quando os anúncios usam o mesmo app do WhatsApp |
+| `META_ADS_APP_ID` e `META_ADS_APP_SECRET` | quando os anúncios usam outro app; as duas vão juntas |
+
+Se o WhatsApp oficial da instalação é de outro app, **não troque** o `WHATSAPP_CLOUD_APP_SECRET`: ele valida os webhooks
+das mensagens. Use o par `META_ADS_*`.
 
 No painel da Meta: adicionar ao app o caso de uso de desempenho de anúncios (API de Marketing); em **Login do Facebook
 para Empresas → Configurações**, criar uma configuração com token do tipo "System-user access token" (sem expiração),
