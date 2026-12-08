@@ -45,6 +45,8 @@ function esFakeGraph(array $overrides = []): void
     Http::fake($overrides + [
         'graph.facebook.com/v23.0/oauth/access_token*'              => Http::response(['access_token' => ES_TOKEN, 'token_type' => 'bearer']),
         'graph.facebook.com/v23.0/'.ES_PHONE_ID.'/register'         => Http::response(['success' => true]),
+        'graph.facebook.com/v23.0/'.ES_PHONE_ID.'/smb_app_data'     => Http::response(['messaging_product' => 'whatsapp', 'request_id' => 'sync-1']),
+        'graph.facebook.com/v23.0/'.ES_WABA_ID.'/phone_numbers*'     => Http::response(['data' => [['id' => ES_PHONE_ID, 'is_on_biz_app' => true]]]),
         'graph.facebook.com/v23.0/'.ES_PHONE_ID.'/messages'         => Http::response(['messages' => [['id' => 'wamid.SENT1']]]),
         'graph.facebook.com/v23.0/'.ES_PHONE_ID.'?*'                => Http::response(['display_phone_number' => '+55 61 99999-0000', 'verified_name' => 'ZZ Clinica', 'quality_rating' => 'GREEN', 'platform_type' => 'NOT_APPLICABLE']),
         'graph.facebook.com/v23.0/'.ES_WABA_ID.'/subscribed_apps*'  => Http::response(['success' => true]),
@@ -134,6 +136,39 @@ it('trades the signup code for a token, stores it encrypted and subscribes the a
     expect(esSent('POST', '/register'))->toHaveCount(0);
 });
 
+it('reads the number from the account when the coexistence popup reports only the account', function () {
+    esFakeGraph(['graph.facebook.com/v23.0/'.ES_WABA_ID.'/phone_numbers*' => Http::response(['data' => [
+        ['id' => '999999999999999', 'is_on_biz_app' => false],
+        ['id' => ES_PHONE_ID, 'is_on_biz_app' => true],
+    ]])]);
+
+    esConnect(['phone_number_id' => null])->assertCreated()->assertJsonPath('data.coexistence', true)->assertJsonPath('warnings', []);
+
+    expect(Session::query()->where('channel', 'cloud')->where('external_id', ES_PHONE_ID)->exists())->toBeTrue()
+        ->and(esSent('POST', ES_PHONE_ID.'/smb_app_data')->map(fn ($request) => $request['sync_type'])->all())->toBe(['smb_app_state_sync', 'history']);
+});
+
+it('stores nothing when the account does not tell which number it is', function () {
+    esFakeGraph(['graph.facebook.com/v23.0/'.ES_WABA_ID.'/phone_numbers*' => Http::response(['data' => [
+        ['id' => '999999999999999'],
+        ['id' => ES_PHONE_ID],
+    ]])]);
+
+    $response = esConnect(['phone_number_id' => null])->assertStatus(422);
+
+    expect($response->json('message'))->toContain('um único número')
+        ->and(Session::query()->where('external_id', ES_PHONE_ID)->exists())->toBeFalse();
+});
+
+it('keeps the connection and warns when Meta refuses the sync with the phone app', function () {
+    esFakeGraph(['graph.facebook.com/v23.0/'.ES_PHONE_ID.'/smb_app_data' => Http::response(['error' => ['message' => 'Sync not allowed', 'code' => 100]], 400)]);
+
+    $response = esConnect()->assertCreated()->assertJsonPath('data.connected', true);
+
+    expect($response->json('warnings'))->toHaveCount(1)
+        ->and($response->json('warnings.0'))->toContain('24 horas');
+});
+
 it('registers a number that is not on the app, with the given PIN or a generated one', function () {
     esFakeGraph();
 
@@ -188,7 +223,7 @@ it('stores nothing and answers in Portuguese when Meta refuses the code', functi
 it('refuses the signup when the environment is not configured or the ids are missing', function () {
     esFakeGraph();
 
-    esConnect(['phone_number_id' => ''])->assertStatus(422);
+    esConnect(['phone_number_id' => '', 'event' => 'FINISH'])->assertStatus(422);
 
     config(['whatsapp.cloud.es_config_id' => null]);
 

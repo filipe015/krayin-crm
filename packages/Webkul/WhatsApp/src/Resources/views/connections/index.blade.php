@@ -604,7 +604,10 @@
                             return;
                         }
 
-                        if (! session.waba_id || ! session.phone_number_id) {
+                        // In coexistence Meta reports only the account; the server reads the number from it.
+                        const numberOptional = session.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING';
+
+                        if (! session.waba_id || (! session.phone_number_id && ! numberOptional)) {
                             if (lastCall) {
                                 this.esSession = null;
                                 this.esBusy = false;
