@@ -298,6 +298,8 @@ return [
         'es_not_configured' => 'The Meta connection is not configured in this environment (META_APP_ID, META_ES_CONFIG_ID and the secret of that app: WHATSAPP_CLOUD_APP_SECRET or META_APP_SECRET).',
         'es_code_failed' => 'Meta did not accept the authorization (it lasts a few seconds). Click connect again. Detail: :reason',
         'es_number_failed' => 'The authorization was accepted, but the chosen number could not be read. Check that it was shared in Meta\'s window. Detail: :reason',
+        'es_number_not_found' => 'The authorization was accepted, but no single WhatsApp Business app number was found in the shared account. Check which number was shared in the Meta window.',
+        'es_sync_failed' => 'Number connected, but Meta did not accept the sync with the phone app. Unless fixed within 24 hours, the number has to be connected again. Detail: :reason',
         'es_register_failed' => 'Number connected, but Meta did not activate sending (number registration). If the number has a two-step verification PIN, connect again giving the PIN. Detail: :reason',
         'cloud_unsubscribe_failed' => 'Number disconnected here, but the webhook subscription could not be cancelled at Meta. You can remove the app\'s access in Meta Business settings.',
         'cloud_manual' => 'Connect manually (ID and token)',
