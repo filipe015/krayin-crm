@@ -496,6 +496,7 @@ modelos de mensagem". Sem migration nova.
 | `META_APP_ID` | ID do app da Meta (público; usado pelo SDK do Facebook) |
 | `META_ES_CONFIG_ID` | ID da configuração do Embedded Signup (Login do Facebook para Empresas → Configurações) |
 | `WHATSAPP_CLOUD_APP_SECRET` | a mesma chave secreta do app já usada no webhook; também troca o `code` pelo token |
+| `META_APP_SECRET` | só quando o app acima **não é** o do `WHATSAPP_CLOUD_APP_SECRET`: a chave secreta dele. Dispensável se `META_ADS_APP_ID` é o mesmo `META_APP_ID` (vale a `META_ADS_APP_SECRET`). O webhook aceita as duas assinaturas; **não troque** a chave antiga |
 | `META_ES_COEXISTENCE` | opcional, padrão `true`: a opção de coexistência já vem marcada |
 | `WHATSAPP_CLOUD_WEBHOOK_OVERRIDE` | opcional, padrão `true`: pedir à Meta o webhook por conta apontando para esta instalação |
 

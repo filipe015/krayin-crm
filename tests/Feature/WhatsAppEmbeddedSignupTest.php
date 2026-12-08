@@ -27,6 +27,9 @@ beforeEach(function () {
         'whatsapp.cloud.app_id'           => '1234567890',
         'whatsapp.cloud.es_config_id'     => '5555555555',
         'whatsapp.cloud.app_secret'       => ES_SECRET,
+        'whatsapp.cloud.signup_app_secret' => null,
+        'whatsapp.ads.app_id'             => null,
+        'whatsapp.ads.app_secret'         => null,
         'whatsapp.cloud.verify_token'     => 'verify-token-0123456789',
         'whatsapp.cloud.graph_version'    => 'v23.0',
         'whatsapp.cloud.webhook_override' => true,
@@ -192,6 +195,36 @@ it('refuses the signup when the environment is not configured or the ids are mis
     esConnect()->assertStatus(422);
 
     Http::assertNothingSent();
+});
+
+it('signs up with another app without touching the secret of the numbers already connected', function (array $config) {
+    config($config);
+    esFakeGraph();
+
+    esConnect()->assertCreated();
+
+    expect(esSent('GET', '/oauth/access_token')->first()['client_secret'])->toBe('signup-secret-0123456789');
+
+    // Both apps deliver to this installation, each with its own signature; a third one does not.
+    $payload = esEnvelope('account_update', ['event' => 'PARTNER_ADDED']);
+
+    esWebhook($payload, 'signup-secret-0123456789')->assertOk();
+    esWebhook($payload, ES_SECRET)->assertOk();
+    esWebhook($payload, 'another-secret-0123456789')->assertStatus(401);
+})->with([
+    'META_APP_SECRET'               => [['whatsapp.cloud.signup_app_secret' => 'signup-secret-0123456789']],
+    'the ads secret of the same app' => [['whatsapp.ads.app_id' => '1234567890', 'whatsapp.ads.app_secret' => 'signup-secret-0123456789']],
+]);
+
+it('does not borrow the ads secret when the ads use another app', function () {
+    config(['whatsapp.ads.app_id' => '9999999999', 'whatsapp.ads.app_secret' => 'ads-secret-0123456789']);
+    esFakeGraph();
+
+    esConnect()->assertCreated();
+
+    expect(esSent('GET', '/oauth/access_token')->first()['client_secret'])->toBe(ES_SECRET);
+
+    esWebhook(esEnvelope('account_update', ['event' => 'PARTNER_ADDED']), 'ads-secret-0123456789')->assertStatus(401);
 });
 
 it('needs the connections permission', function () {
