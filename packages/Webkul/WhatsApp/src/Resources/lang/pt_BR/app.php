@@ -298,6 +298,8 @@ return [
         'es_not_configured' => 'A conexão pela Meta não está configurada neste ambiente (META_APP_ID, META_ES_CONFIG_ID e a chave secreta desse app: WHATSAPP_CLOUD_APP_SECRET ou META_APP_SECRET).',
         'es_code_failed' => 'A Meta não aceitou a autorização (ela vale por poucos segundos). Clique em conectar de novo. Detalhe: :reason',
         'es_number_failed' => 'A autorização foi aceita, mas não foi possível ler o número escolhido. Confira se ele foi compartilhado na janela da Meta. Detalhe: :reason',
+        'es_number_not_found' => 'A autorização foi aceita, mas não encontrei na conta compartilhada um único número do app WhatsApp Business. Confira na janela da Meta qual número foi compartilhado.',
+        'es_sync_failed' => 'Número conectado, mas a Meta não aceitou a sincronização com o app do celular. Se isso não for resolvido em 24 horas, será preciso conectar de novo. Detalhe: :reason',
         'es_register_failed' => 'Número conectado, mas a Meta não ativou o envio (registro do número). Se o número tem PIN de verificação em duas etapas, conecte de novo informando o PIN. Detalhe: :reason',
         'cloud_unsubscribe_failed' => 'Número desconectado aqui, mas não foi possível cancelar a assinatura do webhook na Meta. Se quiser, remova o acesso do app em Configurações da empresa na Meta.',
         'cloud_manual' => 'Conectar manualmente (ID e token)',

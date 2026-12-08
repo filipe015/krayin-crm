@@ -156,7 +156,7 @@ class ConnectionController extends Controller
     {
         $data = $request->validate([
             'code'            => ['required', 'string', 'min:10', 'max:4000'],
-            'phone_number_id' => ['required', 'string', 'regex:/^\d{5,25}$/'],
+            'phone_number_id' => ['required_unless:event,FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING', 'nullable', 'string', 'regex:/^\d{5,25}$/'],
             'waba_id'         => ['required', 'string', 'regex:/^\d{5,25}$/'],
             'event'           => ['nullable', 'string', 'max:80'],
             'pin'             => ['nullable', 'string', 'regex:/^\d{6}$/'],
@@ -171,15 +171,23 @@ class ConnectionController extends Controller
             return response()->json(['message' => trans('whatsapp::app.connections.es_code_failed', ['reason' => $exception->getMessage()])], 422);
         }
 
-        $client = new CloudClient(
+        $client = fn (string $phoneNumberId) => new CloudClient(
             app(Factory::class),
             $token,
-            $data['phone_number_id'],
+            $phoneNumberId,
             $data['waba_id'],
             (string) config('whatsapp.cloud.graph_version', 'v23.0'),
         );
 
         try {
+            // In coexistence Meta's popup reports only the account; the number is read from it.
+            $phoneNumberId = ($data['phone_number_id'] ?? null) ?: $this->businessAppNumber($client(''));
+
+            if (! $phoneNumberId) {
+                return response()->json(['message' => trans('whatsapp::app.connections.es_number_not_found')], 422);
+            }
+
+            $client = $client($phoneNumberId);
             $profile = $client->profile();
         } catch (CloudApiException $exception) {
             return response()->json(['message' => trans('whatsapp::app.connections.es_number_failed', ['reason' => $exception->getMessage()])], 422);
@@ -189,7 +197,7 @@ class ConnectionController extends Controller
         // registering it would be refused. Any other number must be registered once.
         $coexistence = ($data['event'] ?? null) === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING';
 
-        $session = $this->storeCloud($data['phone_number_id'], $data['waba_id'], $token, $profile, $data['name'] ?? null, [
+        $session = $this->storeCloud($phoneNumberId, $data['waba_id'], $token, $profile, $data['name'] ?? null, [
             'onboarding'  => 'embedded_signup',
             'coexistence' => $coexistence,
         ]);
@@ -200,6 +208,23 @@ class ConnectionController extends Controller
 
         if (! $subscription['subscribed']) {
             $warnings[] = trans('whatsapp::app.connections.cloud_not_subscribed');
+        }
+
+        // Meta wants both syncs asked within 24 hours, or the number has to be connected again.
+        if ($coexistence && $subscription['subscribed']) {
+            $syncError = null;
+
+            foreach (['smb_app_state_sync', 'history'] as $type) {
+                try {
+                    $client->syncBusinessApp($type);
+                } catch (CloudApiException $exception) {
+                    $syncError = $exception->getMessage();
+                }
+            }
+
+            if ($syncError !== null) {
+                $warnings[] = trans('whatsapp::app.connections.es_sync_failed', ['reason' => $syncError]);
+            }
         }
 
         $registered = $coexistence || strtoupper((string) ($profile['platform_type'] ?? '')) === 'CLOUD_API';
@@ -229,6 +254,20 @@ class ConnectionController extends Controller
             'registered' => $registered,
             'warnings'   => $warnings,
         ], 201);
+    }
+
+    /**
+     * The account's number that lives on the WhatsApp Business app; null unless exactly one fits.
+     *
+     * @throws CloudApiException
+     */
+    private function businessAppNumber(CloudClient $client): ?string
+    {
+        $numbers = collect($client->phoneNumbers());
+        $onApp = $numbers->where('is_on_biz_app', true);
+        $candidates = $onApp->isNotEmpty() ? $onApp : $numbers;
+
+        return $candidates->count() === 1 ? (string) $candidates->first()['id'] : null;
     }
 
     /**
