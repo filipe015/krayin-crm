@@ -24,7 +24,7 @@ final class EmbeddedSignup
         return new self(
             app(Factory::class),
             (string) config('whatsapp.cloud.app_id'),
-            (string) config('whatsapp.cloud.app_secret'),
+            self::appSecret(),
             (string) config('whatsapp.cloud.graph_version', 'v23.0'),
         );
     }
@@ -35,8 +35,24 @@ final class EmbeddedSignup
     public static function configured(): bool
     {
         return filled(config('whatsapp.cloud.app_id'))
-            && filled(config('whatsapp.cloud.app_secret'))
+            && self::appSecret() !== ''
             && filled(config('whatsapp.cloud.es_config_id'));
+    }
+
+    /**
+     * Secret of the signup app (META_APP_ID). Where one app does everything, it is the one that
+     * already signs the webhooks. Where the official WhatsApp was first connected with another
+     * app, that secret stays and the signup app brings its own: META_APP_SECRET, or the ads
+     * secret when the ads use this very app.
+     */
+    public static function appSecret(): string
+    {
+        $appId = (string) config('whatsapp.cloud.app_id');
+        $isAdsApp = $appId !== '' && $appId === (string) config('whatsapp.ads.app_id');
+
+        return (string) (config('whatsapp.cloud.signup_app_secret')
+            ?: ($isAdsApp ? config('whatsapp.ads.app_secret') : null)
+            ?: config('whatsapp.cloud.app_secret'));
     }
 
     /**

@@ -295,7 +295,7 @@ return [
         'es_no_number' => 'A Meta não informou o número escolhido. Tente de novo e conclua todas as etapas da janela, inclusive a escolha do número.',
         'es_working' => 'Finalizando a conexão com a Meta...',
         'es_done' => 'Número conectado pela API oficial.',
-        'es_not_configured' => 'A conexão pela Meta não está configurada neste ambiente (META_APP_ID, META_ES_CONFIG_ID e WHATSAPP_CLOUD_APP_SECRET).',
+        'es_not_configured' => 'A conexão pela Meta não está configurada neste ambiente (META_APP_ID, META_ES_CONFIG_ID e a chave secreta desse app: WHATSAPP_CLOUD_APP_SECRET ou META_APP_SECRET).',
         'es_code_failed' => 'A Meta não aceitou a autorização (ela vale por poucos segundos). Clique em conectar de novo. Detalhe: :reason',
         'es_number_failed' => 'A autorização foi aceita, mas não foi possível ler o número escolhido. Confira se ele foi compartilhado na janela da Meta. Detalhe: :reason',
         'es_register_failed' => 'Número conectado, mas a Meta não ativou o envio (registro do número). Se o número tem PIN de verificação em duas etapas, conecte de novo informando o PIN. Detalhe: :reason',
