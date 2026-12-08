@@ -574,7 +574,11 @@
 
                         this.listenEmbeddedSignup();
 
-                        const session = this.esSession = { code: null, waba_id: null, phone_number_id: null, event: null, cancelled: false, error: null, sent: false };
+                        this.esSession = { code: null, waba_id: null, phone_number_id: null, event: null, cancelled: false, error: null, sent: false };
+
+                        // Read it back: Vue hands out a reactive wrapper, never the object that was
+                        // assigned, so comparing with the latter would discard Meta's code.
+                        const session = this.esSession;
 
                         const extras = { setup: {}, sessionInfoVersion: '3' };
 
