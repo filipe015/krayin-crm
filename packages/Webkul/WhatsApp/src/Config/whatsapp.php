@@ -13,8 +13,10 @@ return [
         'graph_version' => env('WHATSAPP_CLOUD_GRAPH_VERSION', 'v23.0'),
 
         // Embedded Signup ("Conectar com WhatsApp"): the Meta app and its signup configuration.
-        // The app secret above is the same one that trades the signup code for the token.
-        'app_id'       => env('META_APP_ID'),
+        // The app secret above also trades the signup code for the token, unless this app is not
+        // the one behind it: then META_APP_SECRET (or the ads secret, if the ads use this app).
+        'app_id' => env('META_APP_ID'),
+        'signup_app_secret' => env('META_APP_SECRET'),
         'es_config_id' => env('META_ES_CONFIG_ID'),
 
         // Default of the "my number is already on the WhatsApp Business app" option (coexistence).

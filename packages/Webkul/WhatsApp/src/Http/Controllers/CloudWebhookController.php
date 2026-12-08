@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Webkul\WhatsApp\Channels\Cloud\CloudSignature;
 use Webkul\WhatsApp\Channels\Cloud\CloudWebhookParser;
+use Webkul\WhatsApp\Channels\Cloud\EmbeddedSignup;
 use Webkul\WhatsApp\Channels\Waha\WahaEventHandler;
 use Webkul\WhatsApp\Models\Session;
 
@@ -35,13 +36,7 @@ class CloudWebhookController extends Controller
 
     public function receive(Request $request): JsonResponse
     {
-        $valid = CloudSignature::isValid(
-            $request->getContent(),
-            $request->header('X-Hub-Signature-256'),
-            (string) config('whatsapp.cloud.app_secret'),
-        );
-
-        if (! $valid) {
+        if (! $this->signedByOurApp($request)) {
             return response()->json(['message' => 'Invalid webhook signature.'], 401);
         }
 
@@ -54,6 +49,21 @@ class CloudWebhookController extends Controller
         $this->notices($payload);
 
         return response()->json(['received' => true]);
+    }
+
+    /**
+     * Numbers connected by hand and numbers connected through the signup may belong to two
+     * Meta apps of this installation; each signs with its own secret.
+     */
+    private function signedByOurApp(Request $request): bool
+    {
+        foreach (array_unique([(string) config('whatsapp.cloud.app_secret'), EmbeddedSignup::appSecret()]) as $secret) {
+            if (CloudSignature::isValid($request->getContent(), $request->header('X-Hub-Signature-256'), $secret)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
