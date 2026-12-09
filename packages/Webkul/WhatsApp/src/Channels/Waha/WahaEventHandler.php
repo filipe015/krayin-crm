@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Webkul\WhatsApp\Api\Support\WebhookEvents;
 use Webkul\WhatsApp\Channels\Events\InboundMessage;
 use Webkul\WhatsApp\Channels\Events\MessageAck;
 use Webkul\WhatsApp\Channels\Events\MessageEdited;
@@ -19,6 +20,7 @@ use Webkul\WhatsApp\Models\Session;
 use Webkul\WhatsApp\Support\AgentNotifier;
 use Webkul\WhatsApp\Support\AutoLead;
 use Webkul\WhatsApp\Support\ButtonReplyRules;
+use Webkul\WhatsApp\Support\Campaigns\CampaignInbound;
 use Webkul\WhatsApp\Support\LeadPhoneFinder;
 use Webkul\WhatsApp\Support\PhoneNumberMatcher;
 use Webkul\WhatsApp\Support\WahaSessions;
@@ -275,6 +277,16 @@ class WahaEventHandler
             }
         }
 
+        // Campaigns: anyone who writes leaves the sequence; the exit text records an opt-out. Never
+        // loses the message (and does nothing while the campaign tables do not exist yet).
+        if ($message->wasRecentlyCreated && ! $event->fromMe) {
+            try {
+                CampaignInbound::handle($conversation, $message);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
+
         // Automatic lead (Configurações → Criação de leads pelo WhatsApp, else WHATSAPP_AUTO_LEAD):
         // a contact writing in a chat without a lead gets one. Never throws, so the message
         // above is always kept.
@@ -283,6 +295,13 @@ class WahaEventHandler
         if ($message->wasRecentlyCreated && ! $event->fromMe && $conversation->lead_id === null && $event->unsupported === null && AutoLead::mode() !== 'manual') {
             $this->autoLead->handle($conversation);
             $createdLead = $this->autoLead->createdLeadId !== null;
+        }
+
+        // Outgoing webhook "message.received" for automations (n8n): every new message from a
+        // contact in a one-to-one chat; groups, broadcasts and channels never produce it. Delivered
+        // after the response, so it can never lose or delay the message.
+        if ($message->wasRecentlyCreated && ! $event->fromMe && ! preg_match('/@(g\.us|broadcast|newsletter)$/', (string) $conversation->chat_id)) {
+            WebhookEvents::record('message.received', ['message_id' => $message->id]);
         }
 
         // WHATSAPP_NOTIFY_EVENTS=new_message: a received message in a conversation with a lead

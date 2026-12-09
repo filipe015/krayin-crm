@@ -23,6 +23,13 @@ return [
         'icon-class' => 'icon-leads',
     ],
     [
+        'key'        => 'ai-agent',
+        'name'       => 'whatsapp::app.menu.ai_agent',
+        'route'      => 'admin.ai-agent.index',
+        'sort'       => 5,
+        'icon-class' => 'icon-system-generate',
+    ],
+    [
         'key'        => 'settings.other_settings.agenda',
         'name'       => 'whatsapp::app.menu.agenda_settings',
         'info'       => 'whatsapp::app.menu.agenda_settings_info',

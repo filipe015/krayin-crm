@@ -11,6 +11,7 @@
         :labels="{{ Illuminate\Support\Js::from(trans('whatsapp::app.ads_page')) }}"
         start="{{ $start }}"
         end="{{ $end }}"
+        :accounts="{{ Illuminate\Support\Js::from($accounts) }}"
         :can-edit="{{ $canEdit ? 'true' : 'false' }}"
         connections-url="{{ $connectionsUrl }}"
     >
@@ -33,6 +34,7 @@
             .ads-field{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:var(--d-muted)}
             .ads-field input{padding:7px 9px;border:1px solid var(--d-border);border-radius:6px;background:var(--d-bg);color:var(--d-fg);font:inherit;font-weight:400}
             .ads-field input.is-narrow{width:84px}
+            .ads-field select{padding:7px 9px;min-height:39px;border:1px solid var(--d-border);border-radius:6px;background:var(--d-bg);color:var(--d-fg);font:inherit;font-weight:400}
             .ads-btn{padding:7px 12px;border:1px solid var(--d-border);border-radius:6px;background:var(--d-bg);color:inherit;font:inherit;font-size:13px;cursor:pointer}
             .ads-btn:disabled{opacity:.5;cursor:default}
             .ads-box{padding:16px 18px;border:1px solid var(--d-border);border-radius:10px;background:var(--d-bg)}
@@ -75,6 +77,14 @@
                     </div>
 
                     <div class="ads-filters">
+                        <label class="ads-field" v-if="accounts.length > 1">
+                            @{{ labels.account }}
+                            <select v-model="accountId" @change="onAccount">
+                                <option value="">@{{ labels.all_accounts }}</option>
+                                <option v-for="account in accounts" :key="account.id" :value="account.id">@{{ account.name }}</option>
+                            </select>
+                        </label>
+
                         <label class="ads-field" v-if="canEdit && report">
                             @{{ labels.tax_percent }}
                             <input class="is-narrow" type="number" min="0" max="100" step="0.1" v-model="tax" @change="saveTax">
@@ -98,6 +108,7 @@
                 </div>
 
                 <p class="ads-note" v-if="problem">@{{ problem }}</p>
+                <p class="ads-note" v-if="accountId">@{{ labels.account_note }}</p>
 
                 @if (bouncer()->hasPermission('goals'))
                     <v-goals-strip :month="until.slice(0, 7)" style="margin-bottom:16px;display:block"></v-goals-strip>
@@ -384,10 +395,11 @@
                     end: { type: String, required: true },
                     canEdit: { type: Boolean, default: false },
                     connectionsUrl: { type: String, default: '' },
+                    accounts: { type: Array, default: () => [] },
                 },
 
                 data() {
-                    return { report: null, from: this.start, until: this.end, tax: 0, problem: '', loading: false, charts: {} };
+                    return { report: null, from: this.start, until: this.end, tax: 0, problem: '', loading: false, charts: {}, accountId: this.savedAccount() };
                 },
 
                 computed: {
@@ -469,6 +481,29 @@
                         return platform ? (names[platform] || platform) : this.labels.unknown_platform;
                     },
 
+                    // The account chosen last time, if it is still one of the accounts of this installation.
+                    savedAccount() {
+                        let id = '';
+
+                        try {
+                            id = window.localStorage.getItem('ads.account') || '';
+                        } catch (error) {
+                            id = '';
+                        }
+
+                        return this.accounts.some(account => account.id === id) ? id : '';
+                    },
+
+                    onAccount() {
+                        try {
+                            window.localStorage.setItem('ads.account', this.accountId);
+                        } catch (error) {
+                            // Without storage the choice just lasts until the page closes.
+                        }
+
+                        this.load();
+                    },
+
                     onPeriod({ start, end }) {
                         this.from = start;
                         this.until = end;
@@ -481,7 +516,7 @@
                         this.loading = true;
 
                         try {
-                            const { data } = await this.$axios.get(this.urls.overview, { params: { start: this.from, end: this.until } });
+                            const { data } = await this.$axios.get(this.urls.overview, { params: { start: this.from, end: this.until, account_id: this.accountId || undefined } });
 
                             this.report = data;
                             this.tax = data.tax_percent;
