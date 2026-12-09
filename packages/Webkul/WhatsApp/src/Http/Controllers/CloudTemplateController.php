@@ -17,6 +17,7 @@ use Webkul\WhatsApp\Models\Message;
 use Webkul\WhatsApp\Models\Session;
 use Webkul\WhatsApp\Support\InboxPresenter;
 use Webkul\WhatsApp\Support\ScheduleTime;
+use Webkul\WhatsApp\Support\TemplateSending;
 use Webkul\WhatsApp\Models\TemplateVariableMap;
 use Webkul\WhatsApp\Support\TemplateVariables;
 
@@ -71,15 +72,12 @@ class CloudTemplateController extends Controller
 
         abort_if(count($values) !== $template['variables'] || in_array('', $values, true), 422, trans('whatsapp::app.inbox.template_variables'));
 
-        $components = $values === [] ? [] : [[
-            'type'       => 'body',
-            'parameters' => array_map(fn ($value) => ['type' => 'text', 'text' => $value], $values),
-        ]];
+        $payload = TemplateSending::payload($template, $values);
 
         $rendered = self::render($template['body'], $values);
         $user = auth()->guard('user')->user();
 
-        $message = DB::transaction(function () use ($conversation, $template, $components, $rendered, $user, $scheduledAt, $title) {
+        $message = DB::transaction(function () use ($conversation, $payload, $rendered, $user, $scheduledAt, $title) {
             $message = Message::query()->create([
                 'conversation_id'  => $conversation->id,
                 'direction'        => 'outbound',
@@ -89,7 +87,7 @@ class CloudTemplateController extends Controller
                 'source'           => 'crm',
                 'content'          => $rendered,
                 'message_type'     => 'template',
-                'template_payload' => ['name' => $template['name'], 'language' => $template['language'], 'components' => $components],
+                'template_payload' => $payload,
                 'sent_by_user_id'  => $user->id,
                 'sender_name'      => $user->name,
             ]);

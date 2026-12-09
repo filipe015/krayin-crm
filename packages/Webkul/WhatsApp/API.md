@@ -63,6 +63,12 @@ enviado passa pela Inbox (a equipe vê lá, com remetente "Follow-up automático
 E nunca se o lead já tem agendamento futuro (`has_appointment`). As regras ficam no CRM, não na automação: uma automação
 errada não consegue passar delas. No WAHA o teto diário protege o número contra bloqueio por envio em massa.
 
+**Opt-out** (`opted_out`): quem está na lista de opt-out (WhatsApp → Campanhas → Lista de opt-out; entra quem responde o
+texto de saída de uma campanha ou quem a equipe adiciona) não recebe follow-up automático: com `followup: true` a resposta é
+409 `opted_out` ("O contato pediu para não receber mensagens automáticas"), e `GET /conversations` traz
+`followup.allowed: false` com `reason: "opted_out"`. Sem `followup`, o envio segue normal (atendimento manual continua
+liberado). As mensagens de campanha não contam na trava de follow-up acima.
+
 ## Exclusões
 Exigem uma chave com a permissão **Exclusão** ("Leitura, escrita e exclusão" ao criar a chave). O que está em uso é
 **recusado** (409), nunca apagado junto com o que depende dele.
