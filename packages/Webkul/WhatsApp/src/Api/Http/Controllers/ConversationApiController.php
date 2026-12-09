@@ -6,18 +6,18 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Webkul\Lead\Models\Lead;
 use Webkul\WhatsApp\Channels\Cloud\CloudApiException;
 use Webkul\WhatsApp\Http\Controllers\CloudTemplateController;
-use Webkul\WhatsApp\Jobs\SendWhatsAppMessage;
 use Webkul\WhatsApp\Models\Conversation;
 use Webkul\WhatsApp\Models\Message;
 use Webkul\WhatsApp\Models\QuickReply;
 use Webkul\WhatsApp\Models\Session;
 use Webkul\WhatsApp\Models\TemplateVariableMap;
+use Webkul\WhatsApp\Support\Campaigns\OptOuts;
 use Webkul\WhatsApp\Support\ConversationWindow;
 use Webkul\WhatsApp\Support\LeadConversation;
+use Webkul\WhatsApp\Support\TemplateSending;
 use Webkul\WhatsApp\Support\TemplateVariables;
 
 /**
@@ -312,29 +312,18 @@ class ConversationApiController extends ApiController
         $values = array_values(array_map(fn ($value) => trim((string) $value), (array) ($data['variables'] ?? [])));
 
         if ($values === [] && $template['variables'] > 0) {
-            $sources = TemplateVariableMap::sourcesFor($template['name'], $template['language']);
+            $values = TemplateSending::mappedValues($template, $conversation);
 
-            if (count($sources) !== $template['variables']) {
+            if ($values === null) {
                 return $this->fail('variables_required', 'Informe as variáveis: o modelo não tem o significado delas salvo no CRM.', 422);
             }
-
-            $lead = Lead::query()->with(['person:id,name', 'user:id,name'])->find($conversation->lead_id);
-            $appointment = $lead !== null ? TemplateVariables::nextAppointment($lead) : null;
-            $values = array_map(fn ($source) => TemplateVariables::resolve($source, $lead, $appointment, $conversation), $sources);
         }
 
         if (count($values) !== $template['variables'] || in_array('', $values, true)) {
             return $this->fail('variables_invalid', 'O modelo precisa de '.$template['variables'].' variável(is), todas preenchidas.', 422);
         }
 
-        $payload = [
-            'name' => $template['name'],
-            'language' => $template['language'],
-            'components' => $values === [] ? [] : [[
-                'type' => 'body',
-                'parameters' => array_map(fn ($value) => ['type' => 'text', 'text' => $value], $values),
-            ]],
-        ];
+        $payload = TemplateSending::payload($template, $values);
 
         $message = $this->queue($conversation, CloudTemplateController::render($template['body'], $values), $payload, (bool) ($data['followup'] ?? false));
 
@@ -391,28 +380,13 @@ class ConversationApiController extends ApiController
      */
     private function queue(Conversation $conversation, string $content, ?array $templatePayload, bool $followup): Message
     {
-        $message = DB::transaction(function () use ($conversation, $content, $templatePayload, $followup) {
-            $message = Message::query()->create([
-                'conversation_id' => $conversation->id,
-                'direction' => 'outbound',
-                'status' => 'queued',
-                'source' => $followup ? self::FOLLOWUP_SOURCE : 'api',
-                'content' => $content,
-                'message_type' => $templatePayload !== null ? 'template' : 'text',
-                'template_payload' => $templatePayload,
-                'sender_name' => trans('whatsapp::app.inbox.automation_sender'),
-            ]);
-
-            $conversation->last_message_at = $message->created_at;
-            $conversation->last_message_preview = Str::limit($content, 280, '');
-            $conversation->save();
-
-            return $message;
-        });
-
-        SendWhatsAppMessage::dispatch($message->id);
-
-        return $message;
+        return TemplateSending::queue(
+            $conversation,
+            $content,
+            $templatePayload,
+            $followup ? self::FOLLOWUP_SOURCE : 'api',
+            trans('whatsapp::app.inbox.automation_sender'),
+        );
     }
 
     /**
@@ -433,12 +407,18 @@ class ConversationApiController extends ApiController
             'followup_gap' => 'O último follow-up foi há menos de '.$limits['gap_hours'].' horas.',
             'daily_limit' => 'O limite diário de '.$limits['daily_cap'].' follow-ups deste número foi atingido.',
             'has_appointment' => 'O lead já tem agendamento: follow-up automático não se aplica.',
+            'opted_out' => 'O contato pediu para não receber mensagens automáticas (opt-out): follow-up não permitido. O atendimento manual continua liberado.',
             default => 'Follow-up não permitido.',
         }, 409);
     }
 
     private function followupReason(Conversation $conversation): ?string
     {
+        // Asked not to receive campaigns or automatic messages (see Campanhas → Opt-out).
+        if (OptOuts::has($conversation->contact_phone)) {
+            return 'opted_out';
+        }
+
         $limits = $this->limits($conversation);
 
         $sent = Message::query()

@@ -70,6 +70,7 @@ final class LeadConversation
             return null;
         }
 
-        return str_starts_with($digits, '55') ? $digits : '55'.$digits;
+        // DDD + number (10 or 11 digits) always gets the country code, even when the DDD itself is 55.
+        return str_starts_with($digits, '55') && ! in_array(strlen($digits), [10, 11], true) ? $digits : '55'.$digits;
     }
 }

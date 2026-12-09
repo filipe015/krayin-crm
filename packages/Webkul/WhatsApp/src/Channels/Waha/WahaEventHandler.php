@@ -20,6 +20,7 @@ use Webkul\WhatsApp\Models\Session;
 use Webkul\WhatsApp\Support\AgentNotifier;
 use Webkul\WhatsApp\Support\AutoLead;
 use Webkul\WhatsApp\Support\ButtonReplyRules;
+use Webkul\WhatsApp\Support\Campaigns\CampaignInbound;
 use Webkul\WhatsApp\Support\LeadPhoneFinder;
 use Webkul\WhatsApp\Support\PhoneNumberMatcher;
 use Webkul\WhatsApp\Support\WahaSessions;
@@ -271,6 +272,16 @@ class WahaEventHandler
         if ($message->wasRecentlyCreated && $event->buttonReply && ! $event->fromMe && $event->body !== null) {
             try {
                 ButtonReplyRules::apply($conversation, $event->body);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        // Campaigns: anyone who writes leaves the sequence; the exit text records an opt-out. Never
+        // loses the message (and does nothing while the campaign tables do not exist yet).
+        if ($message->wasRecentlyCreated && ! $event->fromMe) {
+            try {
+                CampaignInbound::handle($conversation, $message);
             } catch (\Throwable $exception) {
                 report($exception);
             }
