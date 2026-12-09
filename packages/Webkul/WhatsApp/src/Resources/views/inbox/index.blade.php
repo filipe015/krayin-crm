@@ -3,8 +3,14 @@
         @lang('whatsapp::app.inbox.title')
     </x-slot>
 
-    @if (bouncer()->hasPermission('whatsapp.connections') || bouncer()->hasPermission('whatsapp.quick-replies') || bouncer()->hasPermission('whatsapp.templates'))
+    @if (bouncer()->hasPermission('whatsapp.connections') || bouncer()->hasPermission('whatsapp.quick-replies') || bouncer()->hasPermission('whatsapp.templates') || bouncer()->hasPermission('whatsapp.campaigns'))
         <div class="mb-2 flex justify-end gap-4 text-sm">
+            @if (bouncer()->hasPermission('whatsapp.campaigns'))
+                <a href="{{ route('admin.whatsapp.campaigns.index') }}" class="text-brandColor hover:underline">
+                    @lang('whatsapp::app.campaigns.menu')
+                </a>
+            @endif
+
             @if (bouncer()->hasPermission('whatsapp.quick-replies'))
                 <a href="{{ route('admin.whatsapp.quick-replies.index') }}" class="text-brandColor hover:underline">
                     @lang('whatsapp::app.quick_replies.menu')

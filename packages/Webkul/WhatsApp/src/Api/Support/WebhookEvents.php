@@ -10,6 +10,8 @@ use Throwable;
 use Webkul\Activity\Models\Activity;
 use Webkul\Lead\Models\Lead;
 use Webkul\WhatsApp\Api\Models\ApiWebhook;
+use Webkul\WhatsApp\Models\Conversation;
+use Webkul\WhatsApp\Models\Message;
 
 /**
  * Outgoing webhooks. The model events (a lead was created, changed stage, an appointment was booked)
@@ -32,6 +34,7 @@ final class WebhookEvents
         'appointment.created',
         'appointment.done',
         'followup.created',
+        'message.received',
     ];
 
     /** @var list<array{event: string, context: array<string, mixed>}> */
@@ -195,6 +198,34 @@ final class WebhookEvents
     private static function describe(string $event, array $context): ?array
     {
         $data = [];
+
+        if (isset($context['message_id'])) {
+            $message = Message::query()->find($context['message_id']);
+            $conversation = $message ? Conversation::query()->with('session:id,channel')->find($message->conversation_id) : null;
+
+            if (! $message || ! $conversation) {
+                return null;
+            }
+
+            $context['lead_id'] = $conversation->lead_id;
+
+            $data['conversation'] = [
+                'id'              => $conversation->id,
+                'session_id'      => $conversation->session_id,
+                'channel'         => $conversation->session?->channel,
+                'contact_name'    => $conversation->contact_name,
+                'contact_phone'   => $conversation->contact_phone,
+                'last_inbound_at' => $conversation->last_inbound_at?->toIso8601String(),
+            ];
+
+            $data['message'] = [
+                'id'         => $message->id,
+                'direction'  => $message->direction,
+                'type'       => $message->message_type,
+                'content'    => $message->content,
+                'created_at' => $message->created_at?->toIso8601String(),
+            ];
+        }
 
         if (isset($context['activity_id'])) {
             $activity = DB::table('activities')->where('id', $context['activity_id'])->first();

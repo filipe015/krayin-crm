@@ -6,6 +6,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Webkul\WhatsApp\Console\FailStuckMessages;
+use Webkul\WhatsApp\Console\RunCampaigns;
 use Webkul\WhatsApp\Console\SendScheduledMessages;
 use Webkul\WhatsApp\Console\SyncAppointmentReminders;
 use Webkul\WhatsApp\Console\SyncMetaAds;
@@ -23,6 +24,9 @@ class WhatsAppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__.'/../Database/Migrations');
+
+        // The "campaign tables exist" answer is cached: a migration run (up or down) asks again.
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Database\Events\MigrationsEnded::class, fn () => \Webkul\WhatsApp\Support\Campaigns\CampaignSchema::flush());
 
         // A deal created from the full form (a page that reloads) asks the booking card once the next page is up.
         \Illuminate\Support\Facades\Event::listen('lead.create.after', function ($lead) {
@@ -90,6 +94,10 @@ class WhatsAppServiceProvider extends ServiceProvider
             ->group(__DIR__.'/../Routes/ads.php');
 
         Route::middleware(['web', 'admin_locale', 'user'])
+            ->prefix(config('app.admin_path').'/ai-agent')
+            ->group(__DIR__.'/../Routes/ai-agent.php');
+
+        Route::middleware(['web', 'admin_locale', 'user'])
             ->prefix(config('app.admin_path').'/settings/api')
             ->group(__DIR__.'/../Routes/api-settings.php');
 
@@ -97,8 +105,12 @@ class WhatsAppServiceProvider extends ServiceProvider
             ->prefix(config('app.admin_path').'/whatsapp/inbox')
             ->group(__DIR__.'/../Routes/inbox.php');
 
+        Route::middleware(['web', 'admin_locale', 'user'])
+            ->prefix(config('app.admin_path').'/whatsapp/campaigns')
+            ->group(__DIR__.'/../Routes/campaigns.php');
+
         if ($this->app->runningInConsole()) {
-            $this->commands([FailStuckMessages::class, SendScheduledMessages::class, SyncAppointmentReminders::class, SyncMetaAds::class]);
+            $this->commands([FailStuckMessages::class, SendScheduledMessages::class, SyncAppointmentReminders::class, SyncMetaAds::class, RunCampaigns::class]);
         }
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
@@ -107,6 +119,8 @@ class WhatsAppServiceProvider extends ServiceProvider
             $schedule->command('whatsapp:sync-reminders')->everyMinute()->withoutOverlapping();
             // In the background: a history load takes minutes and must not delay the commands above.
             $schedule->command('ads:sync-meta')->everyMinute()->withoutOverlapping(30)->runInBackground();
+            // In the background too: each send waits for the number's throttle and must not hold the others.
+            $schedule->command('whatsapp:run-campaigns')->everyMinute()->withoutOverlapping(10)->runInBackground();
         });
     }
 }

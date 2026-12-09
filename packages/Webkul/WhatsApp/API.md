@@ -37,21 +37,37 @@ as de **leitura e escrita** também criam e alteram. Limite: 120 requisições p
 Regras iguais às da tela: agendamento com conflito devolve 409 com os horários; o ciclo de vendas usa a primeira Reunião criada.
 
 ## Conversas do WhatsApp (follow-up automático)
-Só conversas do número **oficial (API da Meta)** com lead vinculado. Tudo o que é enviado passa pela Inbox (a equipe vê lá,
-com remetente "Follow-up automático"). Chave de **leitura** para os `GET`, de **escrita** para os `POST`.
+Por padrão, só conversas do número **oficial (API da Meta)** com lead vinculado; `channel=waha` (ou `all`) inclui o WhatsApp
+não oficial (WAHA) e `include_unlinked=1` as conversas sem lead. Grupos e listas de transmissão nunca entram. Tudo o que é
+enviado passa pela Inbox (a equipe vê lá, com remetente "Follow-up automático"). Chave de **leitura** para os `GET`, de **escrita** para os `POST`.
 
 | Endpoint | Para quê |
 | --- | --- |
-| `GET /conversations` | lista conversas. Filtros: `stage_ids` (ids separados por vírgula), `idle_hours` (sem mensagem há pelo menos N h), `window=open\|closed` (janela de 24 h), `last_direction=inbound\|outbound` (quem falou por último), `followup_allowed=1`, `per_page`. Cada item traz o lead e a etapa, `window` (`open`, `expires_at`) e `followup` (`sent`, `last_at`, `allowed`, `reason`) |
+| `GET /conversations` | lista conversas. Filtros: `stage_ids` (ids separados por vírgula), `idle_hours` (sem mensagem há pelo menos N h), `window=open\|closed` (janela de 24 h), `last_direction=inbound\|outbound` (quem falou por último), `followup_allowed=1`, `channel=cloud\|waha\|all` (padrão `cloud`), `include_unlinked=1`, `per_page`. Cada item traz o `channel`, o lead e a etapa, `window` (`open`, `expires_at`) e `followup` (`sent`, `last_at`, `allowed`, `reason`) |
 | `GET /conversations/{id}/messages?limit=30` | últimas mensagens (mais antiga primeiro), com `followup: true` nas enviadas como follow-up |
 | `GET /quick-replies` | respostas rápidas (`shortcut`, `title`, `body`) |
 | `GET /whatsapp-templates` | modelos aprovados e suportados, com `variables` e `sources` (o significado de cada `{{n}}`) |
-| `POST /conversations/{id}/send-text` | `text`, `followup?`. Só com a janela aberta (senão 409 `window_closed`) |
-| `POST /conversations/{id}/send-template` | `name`, `language`, `variables?` (se omitidas, usa o significado salvo do modelo com os dados do lead), `followup?` |
+| `POST /conversations/{id}/send-text` | `text`, `followup?`. No oficial, só com a janela aberta (senão 409 `window_closed`); no WAHA não há janela. Conversa só com LID também é aceita no WAHA |
+| `POST /conversations/{id}/send-template` | `name`, `language`, `variables?` (se omitidas, usa o significado salvo do modelo com os dados do lead), `followup?`. Só no oficial (no WAHA, 422 `not_cloud`) |
+| `POST /leads/{id}/send-template` | **Primeiro contato** com um lead que ainda não tem conversa: abre (ou reaproveita) a conversa do telefone do lead no número oficial e envia o modelo. Corpo: `name`, `language`, `variables?`, `followup?` e `only_if_no_inbound?` (se o lead já mandou mensagem, 409 `already_replied`, nada é enviado), `session_id?` (padrão: o primeiro número oficial). Erros: 404 `no_number` (sem número oficial), 409 `session_offline`, 422 `no_phone` (lead sem telefone), 422 `template_unavailable`. O envio aparece na Inbox como os demais |
 
-**Trava de follow-up** (vale quando `followup: true`; 409 com o código em `error`): no máximo **2** por conversa
-(`followup_limit`), com pelo menos **24 h** entre eles (`followup_gap`), e nunca se o lead já tem agendamento futuro
-(`has_appointment`). As regras ficam no CRM, não na automação: uma automação errada não consegue passar delas.
+**Trava de follow-up** (vale quando `followup: true`; 409 com o código em `error`), por canal, configurável em
+`config/whatsapp.php` (`api_followup`) ou nas variáveis de ambiente:
+
+| | Oficial | WAHA |
+| --- | --- | --- |
+| máximo por conversa (`followup_limit`) | 2 (`WHATSAPP_FOLLOWUP_CLOUD_MAX`) | 3 (`WHATSAPP_FOLLOWUP_WAHA_MAX`) |
+| intervalo mínimo (`followup_gap`) | 24 h (`..._CLOUD_GAP_HOURS`) | 48 h (`..._WAHA_GAP_HOURS`) |
+| teto diário por número (`daily_limit`) | sem teto | 30 por 24 h (`WHATSAPP_FOLLOWUP_WAHA_DAILY_CAP`, 0 = sem teto) |
+
+E nunca se o lead já tem agendamento futuro (`has_appointment`). As regras ficam no CRM, não na automação: uma automação
+errada não consegue passar delas. No WAHA o teto diário protege o número contra bloqueio por envio em massa.
+
+**Opt-out** (`opted_out`): quem está na lista de opt-out (WhatsApp → Campanhas → Lista de opt-out; entra quem responde o
+texto de saída de uma campanha ou quem a equipe adiciona) não recebe follow-up automático: com `followup: true` a resposta é
+409 `opted_out` ("O contato pediu para não receber mensagens automáticas"), e `GET /conversations` traz
+`followup.allowed: false` com `reason: "opted_out"`. Sem `followup`, o envio segue normal (atendimento manual continua
+liberado). As mensagens de campanha não contam na trava de follow-up acima.
 
 ## Exclusões
 Exigem uma chave com a permissão **Exclusão** ("Leitura, escrita e exclusão" ao criar a chave). O que está em uso é
@@ -93,7 +109,7 @@ Leads contam pelo dia de criação e são acompanhados até o estado atual. A te
 
 ## Webhooks de saída
 Cadastrados em **Integração (API) → Webhooks**. Eventos: `lead.created`, `lead.stage_changed`, `lead.won`, `lead.lost`,
-`appointment.created`, `appointment.done`, `followup.created` (ou todos). Corpo (`POST`, JSON):
+`appointment.created`, `appointment.done`, `followup.created`, `message.received` (ou todos). Corpo (`POST`, JSON):
 
 ```json
 {"id": "uuid", "event": "lead.stage_changed", "occurred_at": "2026-10-13T15:52:55-03:00", "source": "Krayin CRM",
@@ -106,3 +122,9 @@ Resposta 2xx = entregue; o painel mostra o último status. Os envios saem **depo
 automática (use `GET /leads?updated_since=` para reconciliar).
 
 Atenção: uma automação que **cria** leads pela API também dispara `lead.created`; filtre pela origem para não entrar em ciclo.
+
+**`message.received`** — uma entrega por mensagem nova recebida de um contato em conversa individual (WhatsApp oficial e
+WAHA; grupos, listas de transmissão e mensagens da própria equipe não geram evento; mensagem repetida não gera de novo).
+`data` traz `conversation` (`id`, `session_id`, `channel`, `contact_name`, `contact_phone`, `last_inbound_at`),
+`message` (`id`, `direction`, `type`, `content`, `created_at`) e, quando há lead, `lead` (mesmo formato de `GET /leads/{id}`).
+Use o `conversation.id` com `GET /conversations/{id}/messages` e `POST /conversations/{id}/send-text`.

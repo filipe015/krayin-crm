@@ -1,6 +1,7 @@
 {{--
     Date range picker: ready-made periods on the left, two months to click a range on, the dates typed
-    below, Cancel / Update. Used wherever a screen filters by a period.
+    below. The period applies by itself: on a ready-made period, on the second day of a range, or on the
+    typed end date / Enter (no Update button). Used wherever a screen filters by a period.
 
     @include('admin::components.date-range-picker')   once per page, then in any Vue template:
 
@@ -164,14 +165,9 @@
                             <option value="custom">@{{ labels.custom }}</option>
                         </select>
 
-                        <input type="text" inputmode="numeric" placeholder="dd/mm/aaaa" :value="typed.start" :class="{ 'is-bad': badStart }" @input="typed.start = $event.target.value" @change="typedChange('start')">
+                        <input type="text" inputmode="numeric" placeholder="dd/mm/aaaa" :value="typed.start" :class="{ 'is-bad': badStart }" @input="typed.start = $event.target.value" @change="typedChange('start')" @keydown.enter.prevent="typedEnter('start')">
                         <span>–</span>
-                        <input type="text" inputmode="numeric" placeholder="dd/mm/aaaa" :value="typed.end" :class="{ 'is-bad': badEnd }" @input="typed.end = $event.target.value" @change="typedChange('end')">
-                    </div>
-
-                    <div class="drp-actions">
-                        <button type="button" class="drp-btn" @click="cancel">@{{ labels.cancel }}</button>
-                        <button type="button" class="drp-btn is-primary" :disabled="! valid" @click="apply">@{{ labels.update }}</button>
+                        <input type="text" inputmode="numeric" placeholder="dd/mm/aaaa" :value="typed.end" :class="{ 'is-bad': badEnd }" @input="typed.end = $event.target.value" @change="typedChange('end')" @keydown.enter.prevent="typedEnter('end')">
                     </div>
 
                     <p class="drp-note" v-if="timezoneLabel">@{{ labels.timezone }} @{{ timezoneLabel }}</p>
@@ -421,16 +417,20 @@
                     this.view = { y: Math.floor(index / 12), m: index % 12 };
                 },
 
+                // The period applies by itself as soon as it is complete: a ready-made period, or the second day of a range.
                 choose(day) {
                     if (! this.picking) {
                         this.draft = { start: day, end: day };
                         this.picking = true;
-                    } else {
-                        this.draft = day < this.draft.start ? { start: day, end: this.draft.start } : { start: this.draft.start, end: day };
-                        this.picking = false;
+                        this.syncTyped();
+
+                        return;
                     }
 
+                    this.draft = day < this.draft.start ? { start: day, end: this.draft.start } : { start: this.draft.start, end: day };
+                    this.picking = false;
                     this.syncTyped();
+                    this.apply();
                 },
 
                 pick(item) {
@@ -438,6 +438,7 @@
                     this.picking = false;
                     this.syncTyped();
                     this.viewStart();
+                    this.apply();
                 },
 
                 pickKey(key) {
@@ -473,10 +474,25 @@
 
                     this.syncTyped();
                     this.viewStart();
+
+                    // The end date is the last one typed, so a valid end applies the period.
+                    if (which === 'end') {
+                        this.apply();
+                    }
+                },
+
+                // Typing the start date only moves the calendar (the end may still be coming); Enter applies it.
+                typedEnter(which) {
+                    this.typedChange(which);
+
+                    if (! (which === 'start' ? this.badStart : this.badEnd)) {
+                        this.apply();
+                    }
                 },
 
                 apply() {
-                    if (! this.valid) {
+                    // Already applied (Enter, then the field losing focus) or never opened: nothing to send twice.
+                    if (! this.valid || ! this.open) {
                         return;
                     }
 

@@ -288,46 +288,6 @@ final class AppointmentReminders
      */
     private function conversation(Lead $lead, Session $session): ?Conversation
     {
-        $existing = Conversation::query()->where('session_id', $session->id)->where('lead_id', $lead->id)->orderByDesc('id')->first();
-
-        if ($existing !== null && filled($existing->contact_phone)) {
-            return $existing;
-        }
-
-        $numbers = $lead->person?->contact_numbers;
-        $first = is_array($numbers) ? ($numbers[0]['value'] ?? null) : null;
-        $digits = preg_replace('/\D/', '', (string) $first);
-
-        if ($digits === '') {
-            return null;
-        }
-
-        $phone = str_starts_with($digits, '55') ? $digits : '55'.$digits;
-
-        $unlinked = Conversation::query()
-            ->where('session_id', $session->id)
-            ->whereNull('lead_id')
-            ->whereIn('contact_phone', PhoneNumberMatcher::variants($phone))
-            ->orderByDesc('last_message_at')
-            ->first();
-
-        if ($unlinked !== null) {
-            $unlinked->lead_id = $lead->id;
-            $unlinked->save();
-
-            return $unlinked;
-        }
-
-        return Conversation::query()->firstOrCreate(
-            ['session_id' => $session->id, 'chat_id' => $phone.'@c.us'],
-            [
-                'canal_origem'     => $session->channel,
-                'contact_phone'    => $phone,
-                'contact_name'     => $lead->person?->name,
-                'lead_id'          => $lead->id,
-                'assigned_user_id' => $lead->user_id,
-                'status'           => 'open',
-            ],
-        );
+        return LeadConversation::for($lead, $session);
     }
 }

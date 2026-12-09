@@ -29,6 +29,7 @@ Route::patch('leads/{id}/stage', [LeadApiController::class, 'stage'])->whereNumb
 Route::post('leads/{id}/notes', [LeadApiController::class, 'note'])->whereNumber('id');
 Route::post('leads/{id}/tags', [LeadApiController::class, 'tags'])->whereNumber('id');
 Route::post('leads/{id}/appointments', [AppointmentApiController::class, 'store'])->whereNumber('id');
+Route::post('leads/{id}/send-template', [ConversationApiController::class, 'sendTemplateToLead'])->whereNumber('id');
 
 // WhatsApp conversations (official number): follow-ups for automations.
 Route::get('conversations', [ConversationApiController::class, 'index']);
