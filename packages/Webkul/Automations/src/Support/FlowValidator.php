@@ -411,8 +411,16 @@ final class FlowValidator
         }
 
         if ($type === FlowGraph::WAIT) {
-            return RuleValidator::duration($config, self::maxWaitDays(), 'config', $errors)
+            $wait = RuleValidator::duration($config, self::maxWaitDays(), 'config', $errors)
                 + ['cancel_on_stage_change' => filter_var($config['cancel_on_stage_change'] ?? true, FILTER_VALIDATE_BOOLEAN)];
+
+            // Stored only when on: flows saved before it keep the same FlowGraph::hash (their
+            // pending waits are not cancelled by saving them again).
+            if (filter_var($config['cancel_on_reply'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                $wait['cancel_on_reply'] = true;
+            }
+
+            return $wait;
         }
 
         if (! in_array($config['type'] ?? null, AutomationRule::ACTIONS, true)) {

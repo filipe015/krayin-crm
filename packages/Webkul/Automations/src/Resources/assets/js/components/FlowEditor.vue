@@ -233,7 +233,7 @@ function summary(data) {
     const o = props.options;
 
     if (data.kind === "wait") {
-        return [duration(c), c.cancel_on_stage_change ? ui.wait_cancel_on_stage : ""].filter(Boolean).join(" · ");
+        return [duration(c), c.cancel_on_stage_change ? ui.wait_cancel_on_stage : "", c.cancel_on_reply ? ui.wait_cancel_on_reply : ""].filter(Boolean).join(" · ");
     }
 
     if (data.kind === "trigger" && TIME_TRIGGERS.includes(c.trigger_type)) {
@@ -262,6 +262,7 @@ function summary(data) {
         notify_whatsapp: () => c.to,
         webhook: () => { try { return new URL(c.url).host; } catch (e) { return ""; } },
         mark_lost: () => findName(o.lost_reasons, c.reason_id),
+        send_whatsapp_template: () => c.template,
     }[c.type]?.() || "";
 }
 
@@ -302,8 +303,45 @@ const palette = [
     { kind: "wait", items: [{ key: "wait", value: "wait", label: labels.flow.blocks.wait }] },
 ];
 
+function sendsTemplate() {
+    return nodes.value.some((node) => node.data?.kind === "action" && node.data?.config?.type === "send_whatsapp_template");
+}
+
+// Adding the FIRST WhatsApp template to a flow (or switching an action to it): the waits already on
+// the canvas start cancelling on reply too, saved flow or not (adding a block already changes the
+// hash, and saving warns about the pending waits). Opening or saving a flow never changes them, and a
+// flow that already sends a template keeps what the person unticked.
+function templateAdded() {
+    if (sendsTemplate()) return;
+
+    nodes.value.forEach((item) => {
+        if (item.data?.kind === "wait") item.data.config.cancel_on_reply = true;
+    });
+}
+
+// Numbers and templates of "Enviar modelo de WhatsApp ao lead": asked only when that panel opens
+// (never a Meta call just to open the screen); a failure is asked again on the next opening.
+const whatsAppNumbers = ref([]);
+const whatsAppLoad = ref("idle");
+
+async function loadWhatsAppNumbers() {
+    // Same permissions as the route: create or edit automations.
+    if (whatsAppLoad.value === "loading" || whatsAppLoad.value === "ready" || ! (props.can.create || props.can.edit)) return;
+
+    whatsAppLoad.value = "loading";
+
+    try {
+        const response = await props.http.get(props.urls.whatsapp_templates);
+
+        whatsAppNumbers.value = response.data?.data || [];
+        whatsAppLoad.value = "ready";
+    } catch (e) {
+        whatsAppLoad.value = "failed";
+    }
+}
+
 function makeNode(kind, value, position) {
-    const config = kind === "trigger" ? triggerConfig(value) : kind === "condition" ? { match: "all", rules: [conditionRule(value)] } : kind === "wait" ? waitConfig() : actionConfig(value);
+    const config = kind === "trigger" ? triggerConfig(value) : kind === "condition" ? { match: "all", rules: [conditionRule(value)] } : kind === "wait" ? waitConfig(sendsTemplate()) : actionConfig(value);
 
     return { id: newId(), type: "automation", position, data: { kind, config, label: "", end: [] } };
 }
@@ -314,6 +352,8 @@ function addNode(kind, value, position) {
 
         return;
     }
+
+    if (kind === "action" && value === "send_whatsapp_template") templateAdded();
 
     const node = makeNode(kind, value, position);
 
@@ -605,6 +645,10 @@ provide("automationEditor", {
     pipelineName,
     hasBranch,
     removeNode,
+    templateAdded,
+    whatsAppNumbers,
+    whatsAppLoad,
+    loadWhatsAppNumbers,
 });
 
 nextTick(() => setTimeout(fit, 50));

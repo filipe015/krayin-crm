@@ -24,7 +24,7 @@ use Webkul\Lead\Models\Lead;
  *  - no_activity ("Lead sem atividade/contato há X"): o último contato é a atividade mais recente ligada
  *    ao lead (lead_activities → activities, exceto "system" e "task": tarefa é trabalho planejado, e a
  *    própria automação cria tarefas) ou a mensagem de WhatsApp mais recente (whatsapp_conversations →
- *    whatsapp_messages, entrada ou saída), ou a criação do lead. Dispara UMA vez por "silêncio": um
+ *    whatsapp_messages, entrada ou saída, exceto o modelo enviado pela própria automação), ou a criação do lead. Dispara UMA vez por "silêncio": um
  *    novo contato depois do disparo abre um novo período.
  *
  * A memória dos disparos fica em automation_time_marks (único por regra x lead x âncora x modo Teste),
@@ -35,6 +35,9 @@ final class TimeTriggers
 {
     /** Activity types that do NOT count as contact. */
     public const NOT_CONTACT = ['system', 'task'];
+
+    /** whatsapp_messages.source of the automation's own sends (AutomationTemplate::SOURCE no pacote WhatsApp). */
+    private const AUTOMATION_SOURCE = 'automation';
 
     /**
      * Fires every time-triggered rule (on or test) on the leads that are due. Returns how many jobs went out.
@@ -236,6 +239,7 @@ final class TimeTriggers
             ? DB::table('whatsapp_messages')
                 ->join('whatsapp_conversations', 'whatsapp_conversations.id', '=', 'whatsapp_messages.conversation_id')
                 ->where('whatsapp_conversations.lead_id', $leadId)
+                ->where(fn ($query) => self::notAutomationSend($query, 'whatsapp_messages'))
                 ->max('whatsapp_messages.created_at')
             : null;
 
@@ -273,9 +277,21 @@ final class TimeTriggers
     {
         $query->selectRaw('1')->from('whatsapp_messages as wm')
             ->join('whatsapp_conversations as wc', 'wc.id', '=', 'wm.conversation_id')
-            ->whereColumn('wc.lead_id', $leadColumn);
+            ->whereColumn('wc.lead_id', $leadColumn)
+            ->where(fn ($query) => self::notAutomationSend($query, 'wm'));
 
         is_string($after) ? $query->whereColumn('wm.created_at', '>', $after) : $query->where('wm.created_at', '>', $after);
+    }
+
+    /**
+     * A template the automation itself sent is not contact: otherwise "sem atividade há X → enviar
+     * modelo" would restart its own silence and fire forever. Inbound and human sends still count.
+     */
+    private static function notAutomationSend(mixed $query, string $table): void
+    {
+        $query->where($table.'.direction', '!=', 'outbound')
+            ->orWhereNull($table.'.source')
+            ->orWhere($table.'.source', '!=', self::AUTOMATION_SOURCE);
     }
 
     private static function hasWhatsApp(): bool

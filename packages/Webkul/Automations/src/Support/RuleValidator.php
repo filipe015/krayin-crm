@@ -3,6 +3,7 @@
 namespace Webkul\Automations\Support;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -319,6 +320,21 @@ final class RuleValidator
                 mb_strlen($secret) <= 200 ?: $errors["$path.secret"] = trans('automations::app.validation.secret');
 
                 return ['type' => $type, 'url' => $url, 'secret' => $secret];
+
+            case 'send_whatsapp_template':
+                // Only the shape is checked here: the Meta is never called on save (the template is
+                // checked again when the action runs).
+                $template = trim((string) ($action['template'] ?? ''));
+                $language = trim((string) ($action['language'] ?? ''));
+                $session = filled($action['session_id'] ?? null) && is_numeric($action['session_id']) && Schema::hasTable('whatsapp_sessions')
+                    ? DB::table('whatsapp_sessions')->where('id', (int) $action['session_id'])->where('channel', 'cloud')->value('id')
+                    : null;
+
+                ($template !== '' && mb_strlen($template) <= 512) ?: $errors["$path.template"] = trans('automations::app.validation.whatsapp_template');
+                ($language !== '' && mb_strlen($language) <= 20) ?: $errors["$path.language"] = trans('automations::app.validation.whatsapp_template');
+                (! filled($action['session_id'] ?? null) || $session) ?: $errors["$path.session_id"] = trans('automations::app.validation.whatsapp_session');
+
+                return ['type' => $type, 'template' => $template, 'language' => $language, 'session_id' => $session ? (int) $session : null];
 
             case 'mark_lost':
                 $reason = filled($action['reason_id'] ?? null) ? self::exists('lead_lost_reasons', $action['reason_id']) : null;

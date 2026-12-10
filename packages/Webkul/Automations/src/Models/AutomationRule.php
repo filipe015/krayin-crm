@@ -65,6 +65,7 @@ class AutomationRule extends Model
         'notify_whatsapp',
         'webhook',
         'mark_lost',
+        'send_whatsapp_template',
     ];
 
     protected $table = 'automation_rules';

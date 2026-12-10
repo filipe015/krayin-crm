@@ -14,6 +14,7 @@ use Webkul\WhatsApp\Models\CampaignRecipient;
 use Webkul\WhatsApp\Models\CampaignSend;
 use Webkul\WhatsApp\Models\Conversation;
 use Webkul\WhatsApp\Models\Message;
+use Webkul\WhatsApp\Support\AutomationTemplate;
 use Webkul\WhatsApp\Support\LeadConversation;
 use Webkul\WhatsApp\Support\PhoneNumberMatcher;
 use Webkul\WhatsApp\Support\TemplateSending;
@@ -37,7 +38,7 @@ final class CampaignRunner
     /**
      * Outgoing messages that were not written by a person: they never mean "the team took over".
      */
-    private const AUTOMATIC_SOURCES = [Campaign::SOURCE, 'followup', 'api'];
+    public const AUTOMATIC_SOURCES = [Campaign::SOURCE, 'followup', 'api', AutomationTemplate::SOURCE];
 
     /**
      * @var array<int, int> session id => sends in the last 24 h

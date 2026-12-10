@@ -65,6 +65,7 @@ return [
         'notify_whatsapp' => 'WhatsApp notice (team)',
         'webhook' => 'Send webhook',
         'mark_lost' => 'Mark as lost',
+        'send_whatsapp_template' => 'Send WhatsApp template to the lead',
     ],
 
     'activity_types' => [
@@ -104,6 +105,7 @@ return [
         'wait_cancelled_flow_changed' => 'Wait cancelled: the flow was changed after the pause.',
         'wait_cancelled_lead_deleted' => 'Wait cancelled: the lead was deleted.',
         'wait_cancelled_stage_changed' => 'Wait cancelled: the lead changed stage during the wait.',
+        'wait_cancelled_replied' => 'Wait cancelled: the lead replied on WhatsApp after the flow started.',
         'wait_cancelled_manual' => 'Wait cancelled by hand ("Cancel pending waits").',
         'wait_expired' => 'Wait given up after :attempts failed attempts to resume it (see the log).',
         'stale_unknown' => 'When this lead entered its stage is unknown: the trigger does not fire for it.',
@@ -153,6 +155,22 @@ return [
         'no_lost_stage' => 'The lead\'s pipeline has no lost stage (code "lost").',
         'would_lose' => 'Would mark as lost (stage ":stage", reason: :reason).',
         'lost' => 'Marked as lost (stage ":stage", reason: :reason).',
+        'whatsapp_template_off' => 'Template not sent: the WhatsApp module is not installed.',
+        'whatsapp_no_number' => 'Template not sent: no official number (Meta API) is connected, or the chosen number no longer exists.',
+        'whatsapp_offline' => 'Template not sent: the official number ":number" is disconnected.',
+        'whatsapp_no_phone' => 'Template not sent: the lead has no phone.',
+        'whatsapp_not_direct' => 'Template not sent: the lead\'s conversation is a group or a broadcast list.',
+        'whatsapp_opted_out' => 'Template not sent: the contact asked not to receive automatic messages (opt-out).',
+        'whatsapp_daily_limit' => 'Template not sent: this phone already got :max automatic templates (automations, campaigns, API) in the last 24 hours (AUTOMATIONS_WHATSAPP_DAILY_PER_LEAD).',
+        'whatsapp_busy' => 'Template not sent: another automatic send to this phone was in progress at the same moment.',
+        'whatsapp_meta_error' => 'Template not sent: Meta did not list the number\'s templates (:error).',
+        'whatsapp_template_unavailable' => 'Template not sent: ":template" does not exist, is not approved or is not supported (media/variable header or dynamic button).',
+        'whatsapp_variables' => 'Template not sent: :error',
+        'whatsapp_no_meaning' => 'the template has :count variable(s) and their meaning is not saved in the CRM (WhatsApp → Templates → Meaning of the variables).',
+        'whatsapp_empty_value' => 'a variable of the template is empty for this lead.',
+        'whatsapp_would_send' => 'Would send the template ":template" from the number ":number": «:text»',
+        'whatsapp_sent' => 'Template ":template" queued from the number ":number": «:text»',
+        'whatsapp_sender' => 'Automation: :rule',
     ],
 
     'validation' => [
@@ -178,6 +196,8 @@ return [
         'max_rules' => 'Limit of :max automations reached. Delete one before creating another.',
         'operator' => 'Choose the comparison.',
         'value' => 'Enter the value.',
+        'whatsapp_template' => 'Choose an approved WhatsApp template.',
+        'whatsapp_session' => 'Choose an existing official number (Meta API).',
     ],
 
     'flow' => [
@@ -273,6 +293,20 @@ return [
             'unit_labels' => ['minutes' => 'minutes', 'hours' => 'hours', 'days' => 'days'],
             'wait_cancel_on_stage' => 'Cancel if the lead changes stage',
             'wait_cancel_hint' => 'On (default): if the lead leaves the stage it was in when the wait started (won/lost included), the rest of the flow does not run.',
+            'wait_cancel_on_reply' => 'Cancel if the lead replies on WhatsApp',
+            'wait_cancel_reply_hint' => 'If the lead writes on WhatsApp after the first template this flow sent (or after the flow started, when it sent none yet), the rest of the flow does not run (useful for follow-ups: who replied does not get the next one).',
+            'wa_number' => 'Official number',
+            'wa_first_number' => 'First official number',
+            'wa_template' => 'Approved template',
+            'wa_no_numbers' => 'No official number (Meta API) is connected: the action will fail until one is.',
+            'wa_list_error' => 'The templates of this number could not be listed now (:error).',
+            'wa_list_error_saved' => 'The saved template still holds.',
+            'wa_loading' => 'Loading numbers and templates…',
+            'wa_load_failed' => 'The numbers and templates could not be loaded now. Close and open the block to try again.',
+            'wa_saved_template' => ':template (saved; not in the current list)',
+            'wa_variables_missing' => 'This template has variables with no meaning saved in the CRM: sending will fail. Save their meaning in WhatsApp → Templates.',
+            'wa_hint' => 'Sends the template to the lead\'s phone through the official API (shown in the Inbox). The variables follow the meaning saved in the CRM. Never to who opted out, nor when the phone already got :max automatic templates in 24 h.',
+            'wa_hint_unlimited' => 'Sends the template to the lead\'s phone through the official API (shown in the Inbox). The variables follow the meaning saved in the CRM. Never to who opted out.',
             'wait_hint' => 'The flow pauses here and goes on through the block\'s exit after the time (at most :days days). In Test/Simulate it does not wait: it only records "would wait". Conditions after the wait use the lead as it is when it resumes.',
             'wait_max' => 'Longest: :days days.',
             'time_amount' => 'For how long',
@@ -296,6 +330,10 @@ return [
     ],
 
     'recipes' => [
+        'whatsapp_follow_up' => [
+            'name' => 'WhatsApp follow-up until the lead replies',
+            'description' => 'When the lead enters the chosen stage, sends an approved template through the official API; with no reply, sends another one in 24 hours and one more 48 hours later. Stops if the lead replies or changes stage. Choose the stage and the templates.',
+        ],
         'no_reply_follow_up' => [
             'name' => 'Follow-up: lead with no reply in 24h → task + notice',
             'description' => 'A new lead waits 24 hours; if it is still in the same stage, a follow-up task is created for the owner and the team is told on WhatsApp.',
