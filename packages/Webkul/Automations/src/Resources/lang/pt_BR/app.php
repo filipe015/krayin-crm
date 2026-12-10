@@ -65,6 +65,7 @@ return [
         'notify_whatsapp' => 'Avisar no WhatsApp (equipe)',
         'webhook' => 'Enviar webhook',
         'mark_lost' => 'Marcar como perdido',
+        'send_whatsapp_template' => 'Enviar modelo de WhatsApp ao lead',
     ],
 
     'activity_types' => [
@@ -104,6 +105,7 @@ return [
         'wait_cancelled_flow_changed' => 'Espera cancelada: o fluxo foi alterado depois da pausa.',
         'wait_cancelled_lead_deleted' => 'Espera cancelada: o lead foi excluído.',
         'wait_cancelled_stage_changed' => 'Espera cancelada: o lead mudou de etapa durante a espera.',
+        'wait_cancelled_replied' => 'Espera cancelada: o lead respondeu no WhatsApp depois do início do fluxo.',
         'wait_cancelled_manual' => 'Espera cancelada manualmente ("Cancelar esperas pendentes").',
         'wait_expired' => 'Espera abandonada depois de :attempts tentativas de retomada sem sucesso (veja o log).',
         'stale_unknown' => 'A data de entrada na etapa deste lead não é conhecida: o gatilho não dispara para ele.',
@@ -153,6 +155,22 @@ return [
         'no_lost_stage' => 'O funil do lead não tem etapa de perda (code "lost").',
         'would_lose' => 'Marcaria como perdido (etapa ":stage", motivo: :reason).',
         'lost' => 'Marcado como perdido (etapa ":stage", motivo: :reason).',
+        'whatsapp_template_off' => 'Modelo não enviado: o módulo de WhatsApp não está instalado.',
+        'whatsapp_no_number' => 'Modelo não enviado: nenhum número oficial (API da Meta) conectado, ou o número escolhido não existe mais.',
+        'whatsapp_offline' => 'Modelo não enviado: o número oficial ":number" está desconectado.',
+        'whatsapp_no_phone' => 'Modelo não enviado: o lead não tem telefone.',
+        'whatsapp_not_direct' => 'Modelo não enviado: a conversa do lead é um grupo ou lista de transmissão.',
+        'whatsapp_opted_out' => 'Modelo não enviado: o contato pediu para não receber mensagens automáticas (opt-out).',
+        'whatsapp_daily_limit' => 'Modelo não enviado: este telefone já recebeu :max modelos automáticos (automações, campanhas, API) nas últimas 24 horas (AUTOMATIONS_WHATSAPP_DAILY_PER_LEAD).',
+        'whatsapp_busy' => 'Modelo não enviado: outro envio automático para este telefone estava em andamento no mesmo instante.',
+        'whatsapp_meta_error' => 'Modelo não enviado: a Meta não listou os modelos do número (:error).',
+        'whatsapp_template_unavailable' => 'Modelo não enviado: ":template" não existe, não está aprovado ou não é suportado (cabeçalho com mídia/variável ou botão dinâmico).',
+        'whatsapp_variables' => 'Modelo não enviado: :error',
+        'whatsapp_no_meaning' => 'o modelo tem :count variável(is) e o significado delas não está salvo no CRM (WhatsApp → Modelos → Significado das variáveis).',
+        'whatsapp_empty_value' => 'uma variável do modelo ficou vazia para este lead.',
+        'whatsapp_would_send' => 'Enviaria o modelo ":template" pelo número ":number": «:text»',
+        'whatsapp_sent' => 'Modelo ":template" enfileirado pelo número ":number": «:text»',
+        'whatsapp_sender' => 'Automação: :rule',
     ],
 
     'validation' => [
@@ -178,6 +196,8 @@ return [
         'max_rules' => 'Limite de :max automações atingido. Exclua alguma antes de criar outra.',
         'operator' => 'Escolha a comparação.',
         'value' => 'Informe o valor.',
+        'whatsapp_template' => 'Escolha um modelo aprovado do WhatsApp.',
+        'whatsapp_session' => 'Escolha um número oficial (API da Meta) existente.',
     ],
 
     'flow' => [
@@ -273,6 +293,20 @@ return [
             'unit_labels' => ['minutes' => 'minutos', 'hours' => 'horas', 'days' => 'dias'],
             'wait_cancel_on_stage' => 'Cancelar se o lead mudar de etapa',
             'wait_cancel_hint' => 'Ligado (padrão): se o lead sair da etapa em que estava quando a espera começou (inclusive ganho/perdido), o resto do fluxo não roda.',
+            'wait_cancel_on_reply' => 'Cancelar se o lead responder no WhatsApp',
+            'wait_cancel_reply_hint' => 'Se o lead mandar mensagem no WhatsApp depois do primeiro modelo enviado por este fluxo (ou depois que o fluxo começou, se ainda não enviou nenhum), o resto do fluxo não roda (útil para follow-ups: quem respondeu não recebe o próximo).',
+            'wa_number' => 'Número oficial',
+            'wa_first_number' => 'Primeiro número oficial',
+            'wa_template' => 'Modelo aprovado',
+            'wa_no_numbers' => 'Nenhum número oficial (API da Meta) conectado: a ação vai falhar até que um seja conectado.',
+            'wa_list_error' => 'Não foi possível listar os modelos deste número agora (:error).',
+            'wa_list_error_saved' => 'O modelo salvo continua valendo.',
+            'wa_loading' => 'Carregando números e modelos…',
+            'wa_load_failed' => 'Não foi possível carregar os números e modelos agora. Feche e abra o bloco para tentar de novo.',
+            'wa_saved_template' => ':template (salvo; não está na lista atual)',
+            'wa_variables_missing' => 'Este modelo tem variáveis sem significado salvo no CRM: o envio vai falhar. Salve o significado em WhatsApp → Modelos.',
+            'wa_hint' => 'Envia o modelo ao telefone do lead pela API oficial (aparece na Caixa de entrada). As variáveis seguem o significado salvo no CRM. Não envia para quem pediu opt-out, nem se o telefone já recebeu :max modelos automáticos em 24 h.',
+            'wa_hint_unlimited' => 'Envia o modelo ao telefone do lead pela API oficial (aparece na Caixa de entrada). As variáveis seguem o significado salvo no CRM. Não envia para quem pediu opt-out.',
             'wait_hint' => 'O fluxo pausa aqui e continua pela saída do bloco depois do tempo (máximo :days dias). Em Teste/Simular não espera: só registra "esperaria". Condições depois da espera usam os dados do lead no momento da retomada.',
             'wait_max' => 'Máximo: :days dias.',
             'time_amount' => 'Há quanto tempo',
@@ -296,6 +330,10 @@ return [
     ],
 
     'recipes' => [
+        'whatsapp_follow_up' => [
+            'name' => 'Follow-up por WhatsApp até o lead responder',
+            'description' => 'Quando o lead entra na etapa escolhida, envia um modelo aprovado pela API oficial; sem resposta, envia outro em 24 horas e mais um 48 horas depois. Para se o lead responder ou mudar de etapa. Escolha a etapa e os modelos.',
+        ],
         'no_reply_follow_up' => [
             'name' => 'Follow-up: lead sem resposta em 24h → tarefa + aviso',
             'description' => 'Lead novo espera 24 horas; se continuar na mesma etapa, cria uma tarefa de follow-up para o responsável e avisa a equipe no WhatsApp.',

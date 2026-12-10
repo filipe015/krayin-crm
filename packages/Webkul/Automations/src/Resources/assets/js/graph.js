@@ -2,7 +2,8 @@
  * Conversões entre o formato salvo no servidor (FlowGraph.php) e o do Vue Flow, e a validação
  * "ao vivo" na tela. O servidor valida tudo de novo (FlowValidator.php): aqui é só para mostrar os
  * problemas nos blocos enquanto a pessoa monta o fluxo. Fase 2: bloco "wait" (Esperar) e gatilhos de
- * tempo (stage_stale / no_activity), com quantidade + unidade.
+ * tempo (stage_stale / no_activity), com quantidade + unidade. Ação "send_whatsapp_template" (modelo
+ * aprovado ao lead) e, no Esperar, "cancel_on_reply" (só gravado quando ligado).
  */
 
 export const TRIGGERS = ["stage_entered", "lead_created", "tag_added", "activity_created", "stage_stale", "no_activity"];
@@ -14,7 +15,7 @@ export const UNITS = { minutes: 60, hours: 3600, days: 86400 };
 
 export const CONDITIONS = ["pipeline", "stage", "source", "tag", "owner", "lead_value", "field"];
 
-export const ACTIONS = ["move_stage", "transfer_pipeline", "assign_owner", "add_tag", "create_task", "notify_whatsapp", "webhook", "mark_lost"];
+export const ACTIONS = ["move_stage", "transfer_pipeline", "assign_owner", "add_tag", "create_task", "notify_whatsapp", "webhook", "mark_lost", "send_whatsapp_template"];
 
 export function newId(prefix = "n") {
     return prefix + Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 7);
@@ -32,8 +33,13 @@ export function triggerConfig(type) {
 }
 
 /** Bloco "Esperar" (Fase 2). */
-export function waitConfig() {
-    return { amount: 1, unit: "hours", cancel_on_stage_change: true };
+export function waitConfig(cancelOnReply = false) {
+    // "Cancel if the lead replies" comes on only in a flow that sends WhatsApp templates; saved flows keep what they have.
+    const config = { amount: 1, unit: "hours", cancel_on_stage_change: true };
+
+    if (cancelOnReply) config.cancel_on_reply = true;
+
+    return config;
 }
 
 /** Seconds of an "amount + unit" config; 0 when it is not a whole number > 0. */
@@ -81,6 +87,7 @@ export function actionConfig(type) {
         notify_whatsapp: { type, to: "", message: "" },
         webhook: { type, url: "", secret: "" },
         mark_lost: { type, reason_id: null },
+        send_whatsapp_template: { type, template: "", language: "", session_id: null },
     }[type] || { type };
 }
 
@@ -188,6 +195,7 @@ function configProblems(node, labels, maxWaitDays) {
             create_task: [["title", v.task_title], ["due_in_days", v.days]],
             notify_whatsapp: [["to", v.whatsapp_to], ["message", v.message]],
             webhook: [["url", v.url]],
+            send_whatsapp_template: [["template", v.whatsapp_template], ["language", v.whatsapp_template]],
         }[c.type] || [];
 
         need.forEach(([key, message]) => { if (! filled(c[key])) problems.push(message); });

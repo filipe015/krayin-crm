@@ -34,6 +34,7 @@ class ActionRunner
             'notify_whatsapp' => $this->notifyWhatsApp($action, $lead, $dry),
             'webhook' => $this->webhook($action, $lead, $rule, $dry),
             'mark_lost' => $this->markLost($action, $lead, $rule, $dry),
+            'send_whatsapp_template' => $this->sendWhatsAppTemplate($action, $lead, $rule, $dry),
             default => self::failed('unknown_action'),
         };
     }
@@ -209,6 +210,26 @@ class ActionRunner
         }
 
         return self::ok('notified', $replace);
+    }
+
+    /**
+     * An approved template to the LEAD on an official number (Cloud API). All the rules (number,
+     * phone, opt-out, daily cap, template, variables) live in the WhatsApp package.
+     */
+    private function sendWhatsAppTemplate(array $action, Lead $lead, AutomationRule $rule, bool $dry): array
+    {
+        $sender = 'Webkul\\WhatsApp\\Support\\AutomationTemplate';
+
+        if (! class_exists($sender)) {
+            return self::skipped('whatsapp_template_off');
+        }
+
+        $result = $sender::send($lead, $action, (string) $rule->name, $dry);
+
+        $step = ['status' => $result['status'], 'detail' => trans('automations::app.engine.whatsapp_'.$result['reason'], $result['replace'])];
+
+        // When it went out: "Cancelar se o lead responder" counts replies from the first template of the run.
+        return $result['reason'] === 'sent' ? $step + ['sent_at' => now()->toDateTimeString()] : $step;
     }
 
     private function webhook(array $action, Lead $lead, AutomationRule $rule, bool $dry): array

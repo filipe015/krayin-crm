@@ -46,4 +46,8 @@ return [
 
     // Finished waits (resumed / cancelled / expired) older than this are deleted by automations:purge.
     'waits_retention_days' => (int) env('AUTOMATIONS_WAITS_RETENTION_DAYS', 30),
+
+    // "Enviar modelo de WhatsApp ao lead": most templates the automations send to one lead in 24 hours
+    // (failed sends do not count; 0 = no cap). A safety net against a flow that fires too often.
+    'whatsapp_daily_per_lead' => (int) env('AUTOMATIONS_WHATSAPP_DAILY_PER_LEAD', 2),
 ];

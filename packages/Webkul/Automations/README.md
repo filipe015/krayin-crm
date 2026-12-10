@@ -1,4 +1,4 @@
-# Automações (Fase 1 + construtor visual + Fase 2: tempo)
+# Automações (Fase 1 + construtor visual + Fase 2: tempo + modelo de WhatsApp ao lead)
 
 Fluxos que rodam sozinhos nos leads do CRM, configurados em **Configurações → Automação → Automações**.
 Desde a "Fase 1 do construtor visual" cada regra é editada num **canvas de arrastar e soltar** (Vue Flow,
@@ -26,7 +26,9 @@ O que cada bloco faz é o mesmo das regras "Quando… Se… Então…" da Fase 1
   - `webhook` – POST JSON com os dados básicos do lead (id, título, valor, funil, etapa, responsável, origem,
     etiquetas, nome/e-mails/telefones do contato, link). Cabeçalho opcional `X-Automation-Secret`, timeout de
     5 s, **uma tentativa só**, sem seguir redirecionamentos;
-  - `mark_lost` – move para a etapa `lost` do funil atual, com o motivo de perda escolhido (se houver).
+  - `mark_lost` – move para a etapa `lost` do funil atual, com o motivo de perda escolhido (se houver);
+  - `send_whatsapp_template` – **envia um modelo aprovado ao lead** pela API oficial do WhatsApp (veja "Modelo de
+    WhatsApp ao lead" abaixo).
 - **Status da regra**: Ligada, Desligada ou **Teste** (avalia gatilho, condições e ações e grava no histórico o
   que faria, sem alterar nada). Botão **"Simular em um lead"** (informando o ID) na tela da regra: mesma coisa,
   sob demanda, em qualquer status.
@@ -61,6 +63,16 @@ O que cada bloco faz é o mesmo das regras "Quando… Se… Então…" da Fase 1
   retomado" e os passos seguintes (outra espera pausa de novo).
 - **Teste e Simular não esperam**: registram "Esperaria X (até …)" e seguem o fluxo (nenhuma linha em `automation_waits`).
 
+- **"Cancelar se o lead responder no WhatsApp"** (`"cancel_on_reply": true`): na retomada, se o lead mandou mensagem
+  **depois** do primeiro modelo que **esta** execução enviou (o passo do histórico guarda `sent_at`) — ou depois do
+  início da execução (`automation_runs.created_at`), se ela ainda não enviou nenhum —, a espera é cancelada com o motivo
+  "o lead respondeu no WhatsApp". Conta qualquer conversa individual (não grupo/lista) ligada ao lead (`lead_id`) ou com o telefone do
+  lead (todas as grafias, com/sem 9 e 55), em qualquer número, pela coluna `last_inbound_at`. A chave só é gravada
+  quando ligada: fluxos salvos antes continuam com o mesmo hash e salvá-los de novo não cancela esperas. Um bloco
+  Esperar **novo** só vem com a opção marcada se o fluxo já tem a ação "Enviar modelo de WhatsApp ao lead"; ao adicionar
+  essa ação num fluxo ainda não salvo, as esperas que já estão no canvas são marcadas. Fluxos salvos não mudam sozinhos. A checagem é feita só na retomada
+  (não há listener: a espera não termina mais cedo quando o lead responde).
+
 ### Retomada (agendador)
 
 - `automations:tick` roda **a cada minuto** (registrado no `Schedule` pelo service provider, como os comandos do
@@ -90,6 +102,7 @@ O que cada bloco faz é o mesmo das regras "Quando… Se… Então…" da Fase 1
 | Fluxo editado depois da pausa | **cancelada** ("o fluxo foi alterado"). Salvar mudanças em blocos/ligações cancela as esperas pendentes na hora (o editor avisa e pede confirmação); mover blocos ou renomear **não** cancela. Decisão: nunca rodar uma versão do fluxo que não existe mais |
 | Lead excluído | as esperas somem com o lead (FK em cascata); por segurança, a retomada também cancela se não achar o lead |
 | Lead mudou de etapa (inclusive ganho/perdido, ou saiu e voltou) com "Cancelar se o lead mudar de etapa" ligado | **cancelada** + motivo no histórico. Desligada: segue o fluxo |
+| Lead respondeu no WhatsApp depois do primeiro modelo da execução (ou do início, se ainda não enviou) com "Cancelar se o lead responder no WhatsApp" ligado | **cancelada** ("o lead respondeu no WhatsApp"). Desligada: segue o fluxo |
 | Condições depois da espera | avaliadas com o lead recarregado (dados atuais) |
 
 Loop guard (profundidade/cadeia), idempotência e "uma vez por lead" continuam valendo: a retomada usa a mesma
@@ -104,7 +117,8 @@ profundidade e cadeia da execução que pausou.
   coluna) são ignorados.
 - **"Lead sem atividade/contato há…"** (`no_activity`): último contato = atividade mais recente ligada ao lead
   (`lead_activities` → `activities`, **exceto** `system` e `task` — tarefa é trabalho planejado e a própria automação cria
-  tarefas, então não "zera" o silêncio) ou mensagem de WhatsApp (entrada/saída, via `whatsapp_conversations.lead_id`), ou
+  tarefas, então não "zera" o silêncio) ou mensagem de WhatsApp (entrada/saída, via `whatsapp_conversations.lead_id`, **exceto** o modelo enviado pela própria
+  automação, `source = 'automation'`), ou
   a criação do lead. Escolhido por ser a fonte mais confiável e barata (índices de FK existentes); `updated_at` foi
   descartado (muda com qualquer edição). Dispara uma vez por período sem contato; um contato novo abre outro período.
   Notas automáticas de transferência contam como atividade.
@@ -242,6 +256,42 @@ antiga na tela já mostra o fluxo equivalente (ela vira fluxo ao salvar).
   cd packages/Webkul/Automations && npm install && npm run build
   ```
 
+## Modelo de WhatsApp ao lead (`send_whatsapp_template`)
+
+- Config: `{"type": "send_whatsapp_template", "template": "nome", "language": "pt_BR", "session_id": null}`. Modelo e
+  idioma obrigatórios; `session_id` opcional (precisa ser um número com `channel = cloud`; vazio = o primeiro número
+  oficial). Ao salvar **não** se consulta a Meta: o modelo é conferido de novo a cada envio.
+- A lógica fica no pacote WhatsApp (`Support/AutomationTemplate.php`, usada por nome de classe, como os avisos), no
+  mesmo caminho do primeiro contato da API (`ConversationApiController::sendTemplateToLead`): conversa do lead no número
+  (aberta se não existir), mensagem enfileirada que aparece na Caixa de entrada com remetente "Automação: <nome>" e
+  `source = 'automation'` (conta como mensagem automática nas campanhas: não significa "a equipe assumiu").
+- Regras, nesta ordem: sem número oficial ou número desconectado → **Falhou**; lead sem telefone → **Falhou**; outro
+  envio automático para o mesmo telefone em andamento (trava `Cache::lock` por telefone em volta das checagens e do
+  enfileiramento) → **Ignorada**; telefone no opt-out (Campanhas → Opt-out; sem as tabelas de campanha, ninguém está no
+  opt-out) → **Ignorada** — vale o telefone do lead e o da conversa por onde o modelo sai (uma conversa já ligada ao lead
+  pode ter outro número; no Teste, a conversa existente); o telefone já recebeu `AUTOMATIONS_WHATSAPP_DAILY_PER_LEAD` (2)
+  **modelos automáticos** nas últimas 24 h → **Ignorada** (contam os modelos das fontes automáticas — automações,
+  campanhas, API e follow-ups da API, `CampaignRunner::AUTOMATIC_SOURCES` — nas conversas do lead **e** em qualquer
+  conversa com o telefone, então leads duplicados dividem o teto; falhas, textos e envios da equipe/lembretes de
+  agendamento, `source = 'crm'`, não contam); modelo inexistente, não aprovado, não suportado ou erro da Meta ao listar → **Falhou**; variáveis pelo
+  "Significado das variáveis" salvo no CRM, em modo estrito — sem significado salvo ou valor vazio → **Falhou** com o
+  motivo (e a conversa criada por esse envio é apagada, nada fica vazio na Caixa de entrada).
+- Teste/Simular: só descreve (modelo, número e prévia do texto), sem criar conversa nem mensagem.
+- Na tela: escolha do número oficial e do modelo aprovado e aviso quando o modelo tem variáveis sem significado salvo no
+  CRM. A lista vem de uma rota própria (`GET admin/automations/whatsapp-templates`, quem pode criar ou editar
+  automações), pedida só quando alguém abre o painel dessa ação — abrir a tela não chama a Meta. Se a Meta falhar o
+  painel abre do mesmo jeito e o modelo salvo continua visível.
+- Opt-out: quem recebeu um modelo de automação e responde o texto de saída das campanhas (o padrão "Não quero
+  receber" ou qualquer texto de saída já configurado numa campanha) entra no opt-out, mesmo sem nunca ter recebido
+  campanha. Quem nunca recebeu envio automático não é registrado.
+- "Lead sem atividade/contato há X": o modelo enviado pela própria automação (`source = 'automation'`) **não** conta
+  como contato (senão o gatilho dispararia para sempre); mensagens recebidas e enviadas pela equipe continuam contando.
+- Modelo pronto **"Follow-up por WhatsApp até o lead responder"**: entrou na etapa → enviar modelo → Esperar 24 h →
+  enviar modelo → Esperar 48 h → enviar modelo; as esperas cancelam se o lead responder ou mudar de etapa. Nasce em
+  Teste, com etapa e modelos vazios para escolher.
+- A janela de 24 h da Meta não importa aqui (modelo aprovado pode ser enviado a qualquer hora); a cobrança da Meta pelos
+  modelos vale normalmente.
+
 ## Variáveis de ambiente
 
 | Variável | Padrão | O que faz |
@@ -259,6 +309,7 @@ antiga na tela já mostra o fluxo equivalente (ela vira fluxo ao salvar).
 | `AUTOMATIONS_WAIT_BATCH` | `200` | Esperas vencidas despachadas por minuto. |
 | `AUTOMATIONS_TIME_TRIGGER_BATCH` | `200` | Leads disparados por minuto por regra de tempo. |
 | `AUTOMATIONS_WAITS_RETENTION_DAYS` | `30` | Esperas finalizadas mais velhas que isso são apagadas pelo purge. |
+| `AUTOMATIONS_WHATSAPP_DAILY_PER_LEAD` | `2` | Máximo de modelos automáticos (automações, campanhas, API) que um mesmo telefone pode ter recebido em 24 h para a automação enviar outro (`0` = sem limite). |
 
 O aviso no WhatsApp precisa de `WHATSAPP_NOTIFY_SESSION` e do WAHA (`WAHA_API_URL`/`WAHA_API_KEY` ou
 `WHATSAPP_NOTIFY_WAHA_*`). Sem isso, a ação é registrada como **Ignorada** e a regra continua (falha silenciosa,
@@ -335,7 +386,10 @@ para o Onboarding duas vezes (o original transferido + o clone). Use só uma das
 
 ## Limitações (Fase 1)
 
-- Sem bot de conversa / "esperar resposta" do WhatsApp, rodízio de responsável nem envio de WhatsApp **ao lead** (Fase 3).
+- Sem bot de conversa nem rodízio de responsável (Fase 3). O envio **ao lead** existe só como modelo aprovado pela API
+  oficial (`send_whatsapp_template`): sem texto livre ao lead, sem WAHA, sem modelos com cabeçalho de mídia/variável ou
+  botão dinâmico. "Esperar resposta" é só a opção do bloco Esperar que **cancela** o resto do fluxo quando o lead
+  responde (checada na retomada); não há ramo "respondeu / não respondeu".
 - Fase 2: a espera tem resolução de 1 minuto (o tick) e pode atrasar se houver mais de 200 vencidas no mesmo minuto ou
   se o worker estiver parado; esperas não são "reagendadas" se o fluxo mudar (são canceladas). "Parado na etapa" depende
   de `stage_entered_at` (mudanças feitas direto no banco, como a importação CSV, carimbam a data mas não disparam
@@ -376,5 +430,5 @@ para o Onboarding duas vezes (o original transferido + o clone). Use só uma das
 ## Testes
 
 ```bash
-php artisan test tests/Feature/AutomationsEngineTest.php tests/Feature/AutomationsScreenTest.php tests/Feature/AutomationsFlowTest.php tests/Feature/AutomationsWaitTest.php tests/Unit/Automations
+php artisan test tests/Feature/AutomationsEngineTest.php tests/Feature/AutomationsScreenTest.php tests/Feature/AutomationsFlowTest.php tests/Feature/AutomationsWaitTest.php tests/Feature/AutomationsWhatsAppTest.php tests/Unit/Automations
 ```

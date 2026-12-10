@@ -116,6 +116,11 @@
                 <input type="checkbox" v-model="c.cancel_on_stage_change" :disabled="readOnly"> {{ ui.wait_cancel_on_stage }}
             </label>
             <p class="afl-muted">{{ ui.wait_cancel_hint }}</p>
+            <!-- Only stored when on (an old flow keeps its hash and its pending waits). -->
+            <label class="afl-check">
+                <input type="checkbox" :checked="!! c.cancel_on_reply" @change="setCancelOnReply($event.target.checked)" :disabled="readOnly"> {{ ui.wait_cancel_on_reply }}
+            </label>
+            <p class="afl-muted">{{ ui.wait_cancel_reply_hint }}</p>
             <div class="afl-info">{{ ui.wait_hint.replace(':days', e.maxWaitDays) }}</div>
         </template>
 
@@ -279,12 +284,37 @@
             </label>
         </template>
 
+        <!-- Modelo aprovado ao lead (API oficial do WhatsApp) -->
+        <template v-if="node.data.kind === 'action' && c.type === 'send_whatsapp_template'">
+            <p class="afl-muted" v-if="e.whatsAppLoad.value === 'loading'">{{ ui.wa_loading }}</p>
+            <div class="afl-warn" v-else-if="e.whatsAppLoad.value === 'failed'">{{ ui.wa_load_failed }}</div>
+            <div class="afl-warn" v-else-if="e.whatsAppLoad.value === 'ready' && ! numbers.length">{{ ui.wa_no_numbers }}</div>
+            <label class="afl-field">{{ ui.wa_number }}
+                <select :value="c.session_id ?? ''" @change="setNumber($event.target.value)" :disabled="readOnly">
+                    <option value="">{{ ui.wa_first_number }}</option>
+                    <option v-for="n in numbers" :key="n.id" :value="n.id">{{ n.name }}</option>
+                    <option v-if="c.session_id && ! numbers.some(n => n.id === c.session_id)" :value="c.session_id">#{{ c.session_id }}</option>
+                </select>
+            </label>
+            <div class="afl-warn" v-if="number && number.error">{{ ui.wa_list_error.replace(':error', number.error) }}<template v-if="c.template"> {{ ui.wa_list_error_saved }}</template></div>
+            <label class="afl-field">{{ ui.wa_template }}
+                <select :value="templateKey" @change="setTemplate($event.target.value)" :disabled="readOnly">
+                    <option value="">{{ old.choose }}</option>
+                    <option v-for="t in templates" :key="t.name + '|' + t.language" :value="t.name + '|' + t.language">{{ t.name }} ({{ t.language }})</option>
+                    <option v-if="templateKey && ! template" :value="templateKey">{{ ui.wa_saved_template.replace(':template', c.template + ' (' + c.language + ')') }}</option>
+                </select>
+            </label>
+            <div class="afl-info" v-if="template">{{ template.body }}</div>
+            <div class="afl-warn" v-if="template && ! template.mapped">{{ ui.wa_variables_missing }}</div>
+            <p class="afl-muted">{{ o.whatsapp_daily_per_lead > 0 ? ui.wa_hint.replace(':max', o.whatsapp_daily_per_lead) : ui.wa_hint_unlimited }}</p>
+        </template>
+
         <button type="button" class="afl-btn is-danger" v-if="! readOnly" @click="e.removeNode(node.id)">{{ ui.delete_block }}</button>
     </div>
 </template>
 
 <script setup>
-import { computed, inject } from "vue";
+import { computed, inject, watch } from "vue";
 import { ACTIONS, CONDITIONS, TIME_TRIGGERS, TRIGGERS, UNITS, actionConfig, conditionRule, triggerConfig } from "../graph.js";
 
 const props = defineProps({
@@ -306,7 +336,41 @@ function setTrigger(type) {
 }
 
 function setAction(type) {
+    if (type === "send_whatsapp_template") e.templateAdded();
+
     props.node.data.config = actionConfig(type);
+}
+
+function setCancelOnReply(on) {
+    if (on) {
+        props.node.data.config.cancel_on_reply = true;
+    } else {
+        delete props.node.data.config.cancel_on_reply;
+    }
+}
+
+// "Enviar modelo de WhatsApp ao lead": an empty number means the first official number.
+const numbers = computed(() => e.whatsAppNumbers.value);
+
+watch(
+    () => props.node.data.kind === "action" && c.value.type === "send_whatsapp_template",
+    (open) => open && e.loadWhatsAppNumbers(),
+    { immediate: true },
+);
+const number = computed(() => (c.value.session_id ? numbers.value.find((n) => n.id === c.value.session_id) : numbers.value[0]) || null);
+const templates = computed(() => number.value?.templates || []);
+const templateKey = computed(() => (c.value.template ? c.value.template + "|" + c.value.language : ""));
+const template = computed(() => templates.value.find((t) => t.name === c.value.template && t.language === c.value.language) || null);
+
+function setNumber(value) {
+    props.node.data.config.session_id = value === "" ? null : Number(value);
+}
+
+function setTemplate(value) {
+    const cut = value.lastIndexOf("|");
+
+    props.node.data.config.template = cut > 0 ? value.slice(0, cut) : "";
+    props.node.data.config.language = cut > 0 ? value.slice(cut + 1) : "";
 }
 
 function toggleEnd(branch, on) {

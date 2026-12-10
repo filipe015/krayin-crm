@@ -8,7 +8,8 @@ return [
     [
         'key' => 'settings.automation.automations',
         'name' => 'automations::app.acl.view',
-        'route' => ['admin.automations.index', 'admin.automations.runs'],
+        // whatsapp_templates also asks for create or edit, in the controller (a route has one key here).
+        'route' => ['admin.automations.index', 'admin.automations.runs', 'admin.automations.whatsapp_templates'],
         'sort' => 6,
     ], [
         'key' => 'settings.automation.automations.create',

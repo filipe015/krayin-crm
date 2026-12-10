@@ -6,8 +6,9 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
- * "Usar modelo": five ready flows (Fase 2 added "sem resposta em 24h" with an Esperar block and "parado
- * 3 dias na etapa" with a time trigger; won → Onboarding and lost → Recuperação are NOT recipes: transferring a won/lost lead drops it from the won/lost reports, use Regras de funil for those). Pipelines are guessed by name (Pré-Vendas, Closer, Onboarding,
+ * "Usar modelo": six ready flows (Fase 2 added "sem resposta em 24h" with an Esperar block and "parado
+ * 3 dias na etapa" with a time trigger; "Follow-up por WhatsApp até o lead responder" sends approved
+ * templates with waits cancelled by the lead's reply; won → Onboarding and lost → Recuperação are NOT recipes: transferring a won/lost lead drops it from the won/lost reports, use Regras de funil for those). Pipelines are guessed by name (Pré-Vendas, Closer, Onboarding,
  * Recuperação) when this CRM has them; everything else is left for the person to pick. A recipe is
  * always born in test mode, so its first runs only show in the history what it would do.
  */
@@ -54,6 +55,55 @@ final class Recipes
                     ['type' => 'notify_whatsapp', 'to' => '', 'message' => trans('automations::app.recipes.stage_stale_alert.message')],
                 ], false),
             ],
+            // Modelo aprovado pela API oficial do WhatsApp + follow-ups até o lead responder.
+            [
+                'key' => 'whatsapp_follow_up',
+                'rule' => self::whatsAppFollowUp(),
+            ],
+        ];
+    }
+
+    /**
+     * Entrou na etapa → modelo → Esperar 24 h → modelo → Esperar 48 h → modelo. Each wait is cancelled
+     * if the lead replies on WhatsApp or changes stage, so who answered gets nothing more. The
+     * templates (and the stage) are left empty for the person to choose.
+     */
+    private static function whatsAppFollowUp(): array
+    {
+        $send = ['type' => 'send_whatsapp_template', 'template' => '', 'language' => '', 'session_id' => null];
+        $wait = fn (int $hours) => ['amount' => $hours, 'unit' => 'hours', 'cancel_on_stage_change' => true, 'cancel_on_reply' => true];
+        $trigger = ['pipeline_id' => null, 'stage_id' => null, 'from_stage_id' => null];
+
+        $flow = [
+            'version' => FlowGraph::VERSION,
+            'nodes' => [
+                ['id' => 'trigger', 'type' => FlowGraph::TRIGGER, 'config' => ['trigger_type' => 'stage_entered'] + $trigger, 'position' => ['x' => 0, 'y' => 0]],
+                ['id' => 'action-1', 'type' => FlowGraph::ACTION, 'config' => $send, 'position' => ['x' => 0, 'y' => 140]],
+                ['id' => 'wait-24h', 'type' => FlowGraph::WAIT, 'config' => $wait(24), 'position' => ['x' => 0, 'y' => 280]],
+                ['id' => 'action-2', 'type' => FlowGraph::ACTION, 'config' => $send, 'position' => ['x' => 0, 'y' => 420]],
+                ['id' => 'wait-48h', 'type' => FlowGraph::WAIT, 'config' => $wait(48), 'position' => ['x' => 0, 'y' => 560]],
+                ['id' => 'action-3', 'type' => FlowGraph::ACTION, 'config' => $send, 'position' => ['x' => 0, 'y' => 700]],
+            ],
+            'edges' => [
+                ['id' => 'e-trigger-action-1', 'source' => 'trigger', 'target' => 'action-1', 'branch' => null],
+                ['id' => 'e-action-1-wait-24h', 'source' => 'action-1', 'target' => 'wait-24h', 'branch' => null],
+                ['id' => 'e-wait-24h-action-2', 'source' => 'wait-24h', 'target' => 'action-2', 'branch' => null],
+                ['id' => 'e-action-2-wait-48h', 'source' => 'action-2', 'target' => 'wait-48h', 'branch' => null],
+                ['id' => 'e-wait-48h-action-3', 'source' => 'wait-48h', 'target' => 'action-3', 'branch' => null],
+            ],
+            'meta' => ['source' => 'recipe'],
+        ];
+
+        return [
+            'id' => null,
+            'name' => trans('automations::app.recipes.whatsapp_follow_up.name'),
+            'status' => 'test',
+            'trigger_type' => 'stage_entered',
+            'trigger_config' => $trigger,
+            'conditions' => [],
+            'actions' => [],
+            'run_once_per_lead' => true,
+            'flow' => $flow,
         ];
     }
 

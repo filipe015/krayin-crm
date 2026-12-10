@@ -2,6 +2,7 @@
 
 namespace Webkul\Automations\Support;
 
+use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -421,7 +422,7 @@ class Engine
      * @param  array<string, mixed>  $node
      * @param  array<string, mixed>  $flow
      */
-    private function pause(array $live, array $node, Lead $lead, AutomationRule $rule, array $flow, \Carbon\Carbon $until): ?string
+    private function pause(array $live, array $node, Lead $lead, AutomationRule $rule, array $flow, Carbon $until): ?string
     {
         $max = max(1, (int) config('automations.max_pending_waits', 10000));
 
@@ -449,6 +450,7 @@ class Engine
                 'stage_id' => $lead->lead_pipeline_stage_id ? (int) $lead->lead_pipeline_stage_id : null,
                 'stage_entered_at' => $lead->stage_entered_at?->toDateTimeString(),
                 'cancel_on_stage_change' => (bool) ($node['config']['cancel_on_stage_change'] ?? true),
+                'cancel_on_reply' => (bool) ($node['config']['cancel_on_reply'] ?? false),
             ],
         ]);
 
@@ -463,7 +465,9 @@ class Engine
      *  - module off: the wait goes back to "pending" (resumes when it is turned on again);
      *  - rule deleted / no longer "Ligada", lead deleted, flow edited since the pause (FlowGraph::hash),
      *    lead moved to another stage (or left and came back) while "Cancelar se o lead mudar de etapa"
-     *    is on: cancelled, with the reason in the wait and in the run's history;
+     *    is on, lead wrote on WhatsApp after the run's first template (or its start, before any)
+     *    while "Cancelar se o lead responder no WhatsApp" is on: cancelled, with the reason in the
+     *    wait and in the run's history;
      *  - otherwise the wait is marked "resumed" BEFORE the rest of the flow runs (a crash in the middle
      *    never runs the actions twice) and the walk goes on from the block after the wait, with the
      *    same loop protection (depth/chain) as the run that paused. Conditions after the wait see the
@@ -491,6 +495,7 @@ class Engine
             ! $lead => 'lead_deleted',
             ! isset(FlowGraph::nodes((array) $rule->flow)[$wait->node_id]) => 'flow_changed',
             ($context['cancel_on_stage_change'] ?? true) && self::stageChanged($lead, $context) => 'stage_changed',
+            ($context['cancel_on_reply'] ?? false) && self::replied($lead, self::replySince($run) ?? $run?->created_at ?? $wait->created_at) => 'replied',
             default => null,
         };
 
@@ -604,6 +609,28 @@ class Engine
         $entered = $context['stage_entered_at'] ?? null;
 
         return $entered !== null && $lead->stage_entered_at && $lead->stage_entered_at->toDateTimeString() !== $entered;
+    }
+
+    /**
+     * Replies count from the first WhatsApp template THIS run sent (its step keeps the time); a run
+     * that sent nothing yet counts from its start (null here).
+     */
+    private static function replySince(?AutomationRun $run): ?string
+    {
+        $sent = collect((array) $run?->steps)->first(fn ($step) => ($step['action'] ?? null) === 'send_whatsapp_template' && ($step['status'] ?? null) === 'ok' && filled($step['sent_at'] ?? null));
+
+        return $sent['sent_at'] ?? null;
+    }
+
+    /**
+     * "Cancelar se o lead responder no WhatsApp": the lead wrote AFTER $since (the WhatsApp package
+     * decides what counts; without it, nothing does).
+     */
+    private static function replied(Lead $lead, mixed $since): bool
+    {
+        $checker = 'Webkul\\WhatsApp\\Support\\AutomationTemplate';
+
+        return $since !== null && class_exists($checker) && $checker::repliedSince($lead, Carbon::parse($since));
     }
 
     /**

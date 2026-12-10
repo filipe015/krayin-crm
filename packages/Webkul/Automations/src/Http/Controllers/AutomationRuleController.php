@@ -9,6 +9,7 @@ use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
+use Throwable;
 use Webkul\Automations\Models\AutomationRule;
 use Webkul\Automations\Models\AutomationRun;
 use Webkul\Automations\Support\ConditionEvaluator;
@@ -65,6 +66,9 @@ class AutomationRuleController extends Controller
                 'max_nodes' => FlowValidator::maxNodes(),
                 'max_wait_days' => FlowValidator::maxWaitDays(),
                 'units' => array_keys(FlowGraph::UNITS),
+                // "Enviar modelo de WhatsApp ao lead": the numbers and templates come from urls.whatsapp_templates,
+                // only when someone opens that action's panel (never a Meta call just to open the page).
+                'whatsapp_daily_per_lead' => (int) config('automations.whatsapp_daily_per_lead', 2),
             ],
             'whatsapp' => class_exists('Webkul\\WhatsApp\\Support\\AgentNotifier') && AgentNotifier::session() !== '',
             'can' => [
@@ -81,9 +85,37 @@ class AutomationRuleController extends Controller
                 'delete' => route('admin.automations.delete', ['id' => '__ID__']),
                 'cancel_waits' => route('admin.automations.waits.cancel', ['id' => '__ID__']),
                 'runs' => route('admin.automations.runs'),
+                'whatsapp_templates' => route('admin.automations.whatsapp_templates'),
                 'lead' => route('admin.leads.view', ['id' => '__ID__']),
             ],
         ]);
+    }
+
+    /**
+     * The official numbers and their approved templates, for the panel of "Enviar modelo de WhatsApp
+     * ao lead" (loaded when it opens). Whoever can create or edit automations. The Meta may fail or
+     * the WhatsApp module may be missing: an empty list, or the number with its error, and a saved
+     * template stays visible in the panel.
+     */
+    public function whatsAppTemplates(): JsonResponse
+    {
+        abort_unless(
+            bouncer()->hasPermission('settings.automation.automations.create') || bouncer()->hasPermission('settings.automation.automations.edit'),
+            403,
+        );
+
+        $class = 'Webkul\\WhatsApp\\Support\\AutomationTemplate';
+        $numbers = [];
+
+        if (class_exists($class)) {
+            try {
+                $numbers = $class::options();
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        return response()->json(['data' => $numbers]);
     }
 
     public function store(Request $request): JsonResponse
