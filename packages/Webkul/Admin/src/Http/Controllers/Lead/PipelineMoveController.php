@@ -150,7 +150,7 @@ class PipelineMoveController extends Controller
 
         $userIds = bouncer()->getAuthorizedUserIds();
 
-        abort_if($userIds && ! in_array($lead->user_id, $userIds), 403, trans('admin::app.lead-move.errors.not-visible'));
+        abort_if($userIds !== null && ! in_array($lead->user_id, $userIds), 403, trans('admin::app.lead-move.errors.not-visible'));
 
         return $lead;
     }
@@ -198,7 +198,7 @@ class PipelineMoveController extends Controller
 
         $userIds = bouncer()->getAuthorizedUserIds();
 
-        return ! $userIds || in_array($lead->user_id, $userIds);
+        return $userIds === null || in_array($lead->user_id, $userIds);
     }
 
     /**

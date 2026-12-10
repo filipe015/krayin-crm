@@ -350,8 +350,21 @@ final class RuleValidator
     }
 
     /**
-     * http(s) only, no credentials in the URL, and never localhost or a private / reserved IP
-     * written in the URL (a webhook is not a way to reach the server's own network).
+     * Resolves a host name to its addresses (IPv4 and IPv6). Tests replace it so they never touch DNS.
+     *
+     * @var (\Closure(string): list<string>)|null
+     */
+    public static ?\Closure $resolveUsing = null;
+
+    /**
+     * http(s) only, no credentials in the URL, and the host must point only at public addresses
+     * (a webhook is not a way to reach the server's own network). A host name is resolved and EVERY
+     * address it answers with must be public; a host that does not resolve is refused, and so are the
+     * numeric spellings of an address that are not a standard IP literal (2130706433, 0x7f000001,
+     * 127.1, 0177.0.0.1), which the HTTP client would still turn into an address.
+     *
+     * Note: the address is checked when the rule is saved and again right before sending, but the HTTP
+     * client resolves the name once more, so a DNS record that changes in between is not covered.
      */
     public static function safeUrl(string $url): bool
     {
@@ -360,7 +373,7 @@ final class RuleValidator
         }
 
         $parts = parse_url($url);
-        $host = strtolower(trim((string) ($parts['host'] ?? ''), '[]'));
+        $host = rtrim(strtolower(trim((string) ($parts['host'] ?? ''), '[]')), '.');
 
         if ($host === '' || isset($parts['user']) || isset($parts['pass'])) {
             return false;
@@ -371,10 +384,72 @@ final class RuleValidator
         }
 
         if (filter_var($host, FILTER_VALIDATE_IP)) {
-            return (bool) filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+            return self::publicIp($host);
+        }
+
+        // No real domain ends in a numeric label: this is an address written in a non-standard way.
+        $labels = explode('.', $host);
+
+        if (preg_match('/^(\d+|0x[0-9a-f]*)$/i', (string) end($labels))) {
+            return false;
+        }
+
+        $addresses = self::resolve($host);
+
+        if ($addresses === []) {
+            return false;
+        }
+
+        foreach ($addresses as $address) {
+            if (! self::publicIp($address)) {
+                return false;
+            }
         }
 
         return true;
+    }
+
+    /** @return list<string> */
+    private static function resolve(string $host): array
+    {
+        if (self::$resolveUsing) {
+            return array_values(array_filter((array) (self::$resolveUsing)($host), 'is_string'));
+        }
+
+        $addresses = gethostbynamel($host) ?: [];
+
+        foreach (@dns_get_record($host, DNS_AAAA) ?: [] as $record) {
+            if (isset($record['ipv6'])) {
+                $addresses[] = $record['ipv6'];
+            }
+        }
+
+        return array_values(array_unique($addresses));
+    }
+
+    private static function publicIp(string $ip): bool
+    {
+        if (! filter_var($ip, FILTER_VALIDATE_IP)) {
+            return false;
+        }
+
+        // IPv6 forms that carry an IPv4 address (::ffff:a.b.c.d, ::a.b.c.d): judge the IPv4 inside.
+        $packed = @inet_pton($ip);
+
+        if ($packed !== false && strlen($packed) === 16 && str_starts_with($packed, str_repeat("\0", 10))) {
+            $tail = substr($packed, 10, 2);
+
+            if ($tail === "\xff\xff" || $tail === "\0\0") {
+                return self::publicIp((string) inet_ntop(substr($packed, 12)));
+            }
+        }
+
+        // Carrier-grade NAT (100.64.0.0/10) is a private network too.
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && (ip2long($ip) & 0xFFC00000) === (ip2long('100.64.0.0') & 0xFFC00000)) {
+            return false;
+        }
+
+        return (bool) filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
     }
 
     /** @return list<string> */

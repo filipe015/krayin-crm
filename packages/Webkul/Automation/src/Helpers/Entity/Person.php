@@ -117,7 +117,7 @@ class Person extends AbstractEntity
                     try {
                         Mail::queue(new Common([
                             'to' => data_get($person->emails, '*.value'),
-                            'subject' => $this->replacePlaceholders($person, $emailTemplate->subject),
+                            'subject' => $this->replacePlaceholders($person, $emailTemplate->subject, self::CONTEXT_TEXT),
                             'body' => $this->replacePlaceholders($person, $emailTemplate->content),
                         ]));
                     } catch (\Exception $e) {

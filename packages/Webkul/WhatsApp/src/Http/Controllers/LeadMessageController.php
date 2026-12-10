@@ -15,7 +15,9 @@ class LeadMessageController extends Controller
     {
         $lead = $this->leadRepository->findOrFail($leadId);
 
-        if (($userIds = bouncer()->getAuthorizedUserIds()) && ! in_array($lead->user_id, $userIds)) {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null && ! in_array($lead->user_id, $userIds)) {
             abort(404);
         }
 

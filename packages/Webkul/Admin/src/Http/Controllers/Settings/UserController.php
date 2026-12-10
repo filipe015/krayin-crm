@@ -252,11 +252,57 @@ class UserController extends Controller
      */
     public function search(): JsonResource
     {
+        // Who manages users keeps the full search (any searchable field, inactive users included).
+        if (bouncer()->hasPermission('settings.user.users')) {
+            $users = $this->userRepository
+                ->pushCriteria(app(RequestCriteria::class))
+                ->all();
+
+            return UserResource::collection($users);
+        }
+
+        /**
+         * Everyone else reaches this route only to pick users (activity participants, calendar filter):
+         * active users they may see, matched by name/e-mail only. Filtering by role_id, view_permission
+         * or status would turn the endpoint into an oracle of who holds which privileges.
+         */
+        $term = $this->searchTerm((string) request()->query('search', ''));
+
+        $userIds = bouncer()->getAuthorizedUserIds();
+
         $users = $this->userRepository
-            ->pushCriteria(app(RequestCriteria::class))
-            ->all();
+            ->resetModel()
+            ->where('status', 1)
+            ->when($userIds !== null, fn ($query) => $query->whereIn('users.id', $userIds))
+            ->when($term !== '', fn ($query) => $query->where(function ($query) use ($term) {
+                $query->where('users.name', 'like', '%'.$term.'%')
+                    ->orWhere('users.email', 'like', '%'.$term.'%');
+            }))
+            ->orderBy('users.name')
+            ->get();
 
         return UserResource::collection($users);
+    }
+
+    /**
+     * The text to look for in a RequestCriteria-style "search" param ("name:foo", "foo" or
+     * "name:foo;email:foo"), keeping only the name/e-mail parts.
+     */
+    protected function searchTerm(string $search): string
+    {
+        foreach (explode(';', $search) as $part) {
+            if (! str_contains($part, ':')) {
+                return trim($part);
+            }
+
+            [$field, $value] = explode(':', $part, 2);
+
+            if (in_array(trim($field), ['name', 'email'], true)) {
+                return trim($value);
+            }
+        }
+
+        return '';
     }
 
     /**

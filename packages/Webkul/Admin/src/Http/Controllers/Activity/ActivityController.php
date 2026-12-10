@@ -17,6 +17,7 @@ use Webkul\Admin\Http\Requests\MassDestroyRequest;
 use Webkul\Admin\Http\Requests\MassUpdateRequest;
 use Webkul\Admin\Http\Resources\ActivityResource;
 use Webkul\Attribute\Repositories\AttributeRepository;
+use Webkul\Lead\Repositories\LeadRepository;
 
 class ActivityController extends Controller
 {
@@ -138,6 +139,8 @@ class ActivityController extends Controller
     {
         $activity = $this->activityRepository->findOrFail($id);
 
+        $this->abortIfNotAuthorized($activity);
+
         $leadId = old('lead_id') ?? optional($activity->leads()->first())->id;
 
         $lookUpEntityData = $this->attributeRepository->getLookUpEntity('leads', $leadId);
@@ -150,14 +153,32 @@ class ActivityController extends Controller
      */
     public function update($id): RedirectResponse|JsonResponse
     {
+        $existingActivity = $this->activityRepository->findOrFail($id);
+
+        $this->abortIfNotAuthorized($existingActivity);
+
         // A note can be edited (text only), but never saved empty.
-        if (request()->has('comment') && $this->activityRepository->findOrFail($id)->type === 'note') {
+        if (request()->has('comment') && $existingActivity->type === 'note') {
             $this->validate(request(), ['comment' => 'required|string']);
         }
 
         Event::dispatch('activity.update.before', $id);
 
         $data = request()->all();
+
+        // The deal being linked must also be within the logged user's view permission.
+        if (! empty($data['lead_id'])) {
+            $lead = app(LeadRepository::class)->findOrFail($data['lead_id']);
+
+            $userIds = bouncer()->getAuthorizedUserIds();
+
+            if (
+                $userIds !== null
+                && ! in_array($lead->user_id, $userIds)
+            ) {
+                abort(403);
+            }
+        }
 
         $activity = $this->activityRepository->update($data, $id);
 
@@ -193,7 +214,8 @@ class ActivityController extends Controller
      */
     public function massUpdate(MassUpdateRequest $massUpdateRequest): JsonResponse
     {
-        $activities = $this->activityRepository->findWhereIn('id', $massUpdateRequest->input('indices'));
+        $activities = $this->activityRepository->findWhereIn('id', $massUpdateRequest->input('indices'))
+            ->filter(fn ($activity) => $this->isAuthorized($activity));
 
         foreach ($activities as $activity) {
             Event::dispatch('activity.update.before', $activity->id);
@@ -215,9 +237,17 @@ class ActivityController extends Controller
      */
     public function download(int $id): StreamedResponse
     {
-        try {
-            $file = $this->fileRepository->findOrFail($id);
+        $file = $this->fileRepository->findOrFail($id);
 
+        // The file is only served when its parent activity is within the logged user's view permission.
+        if (
+            ! $file->activity
+            || ! $this->isAuthorized($file->activity)
+        ) {
+            abort(403);
+        }
+
+        try {
             return Storage::download($file->path);
         } catch (\Exception $exception) {
             abort(404);
@@ -230,6 +260,8 @@ class ActivityController extends Controller
     public function destroy(int $id): JsonResponse
     {
         $activity = $this->activityRepository->findOrFail($id);
+
+        $this->abortIfNotAuthorized($activity);
 
         try {
             Event::dispatch('activity.delete.before', $id);
@@ -253,7 +285,8 @@ class ActivityController extends Controller
      */
     public function massDestroy(MassDestroyRequest $massDestroyRequest): JsonResponse
     {
-        $activities = $this->activityRepository->findWhereIn('id', $massDestroyRequest->input('indices'));
+        $activities = $this->activityRepository->findWhereIn('id', $massDestroyRequest->input('indices'))
+            ->filter(fn ($activity) => $this->isAuthorized($activity));
 
         try {
             foreach ($activities as $activity) {
@@ -271,6 +304,32 @@ class ActivityController extends Controller
             return response()->json([
                 'message' => trans('admin::app.activities.mass-delete-failed'),
             ], 400);
+        }
+    }
+
+    /**
+     * Whether the activity is within the logged user's view permission: its owner or one of its
+     * participants is an authorized user (same rule as the activity datagrid and calendar).
+     */
+    protected function isAuthorized($activity): bool
+    {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds === null) {
+            return true;
+        }
+
+        return in_array($activity->user_id, $userIds)
+            || $activity->participants()->whereIn('user_id', $userIds)->exists();
+    }
+
+    /**
+     * Abort with 403 when the activity is outside the logged user's view permission.
+     */
+    protected function abortIfNotAuthorized($activity): void
+    {
+        if (! $this->isAuthorized($activity)) {
+            abort(403);
         }
     }
 }

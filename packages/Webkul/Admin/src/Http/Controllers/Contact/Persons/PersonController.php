@@ -78,6 +78,8 @@ class PersonController extends Controller
     {
         $person = $this->personRepository->findOrFail($id);
 
+        $this->abortIfNotAuthorized($person);
+
         return view('admin::contacts.persons.view', compact('person'));
     }
 
@@ -88,6 +90,8 @@ class PersonController extends Controller
     {
         $person = $this->personRepository->findOrFail($id);
 
+        $this->abortIfNotAuthorized($person);
+
         return view('admin::contacts.persons.edit', compact('person'));
     }
 
@@ -96,6 +100,8 @@ class PersonController extends Controller
      */
     public function update(AttributeForm $request, int $id): RedirectResponse|JsonResponse
     {
+        $this->abortIfNotAuthorized($this->personRepository->findOrFail($id));
+
         Event::dispatch('contacts.person.update.before', $id);
 
         $person = $this->personRepository->update($request->all(), $id);
@@ -132,7 +138,9 @@ class PersonController extends Controller
             });
         }
 
-        if ($userIds = bouncer()->getAuthorizedUserIds()) {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
             $persons = $personRepository->findWhereIn('user_id', $userIds);
         } else {
             $persons = $personRepository->all();
@@ -147,6 +155,8 @@ class PersonController extends Controller
     public function destroy(int $id): JsonResponse
     {
         $person = $this->personRepository->findOrFail($id);
+
+        $this->abortIfNotAuthorized($person);
 
         if (
             $person->leads
@@ -182,6 +192,13 @@ class PersonController extends Controller
     {
         try {
             $persons = $this->personRepository->findWhereIn('id', $request->input('indices', []));
+
+            // Only the persons the logged user may see (null = no restriction).
+            $userIds = bouncer()->getAuthorizedUserIds();
+
+            if ($userIds !== null) {
+                $persons = $persons->filter(fn ($person) => in_array($person->user_id, $userIds));
+            }
 
             $deletedCount = 0;
 
@@ -239,6 +256,21 @@ class PersonController extends Controller
             return response()->json([
                 'message' => trans('admin::app.contacts.persons.index.delete-failed'),
             ], 400);
+        }
+    }
+
+    /**
+     * Abort with 403 when the person's owner is outside the logged user's view permission.
+     */
+    protected function abortIfNotAuthorized($person): void
+    {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if (
+            $userIds !== null
+            && ! in_array($person->user_id, $userIds)
+        ) {
+            abort(403);
         }
     }
 }
