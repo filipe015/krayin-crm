@@ -3,10 +3,11 @@
  * "ao vivo" na tela. O servidor valida tudo de novo (FlowValidator.php): aqui é só para mostrar os
  * problemas nos blocos enquanto a pessoa monta o fluxo. Fase 2: bloco "wait" (Esperar) e gatilhos de
  * tempo (stage_stale / no_activity), com quantidade + unidade. Ação "send_whatsapp_template" (modelo
- * aprovado ao lead) e, no Esperar, "cancel_on_reply" (só gravado quando ligado).
+ * aprovado ao lead) e, no Esperar, "cancel_on_reply" (só gravado quando ligado). Gatilho
+ * "lead_message" (mensagem do lead no WhatsApp): palavras separadas por vírgula + janela em minutos.
  */
 
-export const TRIGGERS = ["stage_entered", "lead_created", "tag_added", "activity_created", "stage_stale", "no_activity"];
+export const TRIGGERS = ["stage_entered", "lead_created", "tag_added", "activity_created", "lead_message", "stage_stale", "no_activity"];
 
 /** Fase 2: gatilhos de tempo (verificados a cada minuto pelo servidor). */
 export const TIME_TRIGGERS = ["stage_stale", "no_activity"];
@@ -27,6 +28,7 @@ export function triggerConfig(type) {
         lead_created: { trigger_type: type, source_id: null, type_id: null },
         tag_added: { trigger_type: type, tag_id: null },
         activity_created: { trigger_type: type, activity_type: null },
+        lead_message: { trigger_type: type, keywords: "", window_minutes: 60 },
         stage_stale: { trigger_type: type, pipeline_id: null, stage_id: null, amount: 3, unit: "days" },
         no_activity: { trigger_type: type, pipeline_id: null, stage_id: null, amount: 24, unit: "hours" },
     }[type] || { trigger_type: type };
@@ -169,6 +171,17 @@ function configProblems(node, labels, maxWaitDays) {
         if (c.trigger_type === "stage_entered" && (! filled(c.pipeline_id) || ! filled(c.stage_id))) problems.push(v.stage);
         if (c.trigger_type === "tag_added" && ! filled(c.tag_id)) problems.push(v.tag);
         if (TIME_TRIGGERS.includes(c.trigger_type)) durationProblems(c, 365, labels, problems);
+
+        if (c.trigger_type === "lead_message") {
+            const minutes = Number(c.window_minutes);
+
+            const words = String(c.keywords || "").split(",").filter((w) => w.trim() !== "");
+
+            if (! filled(c.window_minutes) || ! Number.isInteger(minutes) || minutes < 1 || minutes > 1440) problems.push(v.window);
+            if (String(c.keywords || "").length > 500 || words.length > 30) problems.push(v.keywords);
+            // Emoji alone has nothing to compare (the server also refuses alphabets it cannot make Latin).
+            else if (words.some((w) => ! /[\p{L}\p{N}]/u.test(w))) problems.push(v.keywords_letters);
+        }
     }
 
     if (node.data.kind === "wait") durationProblems(c, maxWaitDays, labels, problems);

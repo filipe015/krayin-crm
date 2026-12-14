@@ -40,6 +40,7 @@ return [
         'lead_created' => 'Lead created',
         'tag_added' => 'Tag added',
         'activity_created' => 'Activity created',
+        'lead_message' => 'Lead message on WhatsApp',
         'simulation' => 'Simulation',
         'stage_stale' => 'Lead stuck in a stage for…',
         'no_activity' => 'Lead with no activity/contact for…',
@@ -96,6 +97,8 @@ return [
     ],
 
     'engine' => [
+        'window_held' => 'Skipped: this automation already ran for this lead in the last :minutes minutes (trigger window).',
+        'sample_message' => '[lead message]',
         'would_wait' => 'Would wait :duration (until :date). In Test/Simulate the flow does not really wait and goes on.',
         'waiting_until' => 'Waiting until :date (:duration).',
         'wait_limit' => 'The CRM limit of :max pending waits was reached: the wait was not created and the flow stopped here.',
@@ -174,6 +177,9 @@ return [
     ],
 
     'validation' => [
+        'keywords' => 'Use up to 30 words or phrases separated by commas (up to 500 characters).',
+        'window' => 'Enter a whole number of minutes between 1 and 1440.',
+        'keywords_letters' => 'Each word or phrase needs at least one letter or digit (emoji alone or a non-Latin alphabet will not do).',
         'time_stage' => 'Choose an open stage (not won/lost) of the chosen pipeline.',
         'amount' => 'Enter a whole time greater than zero.',
         'amount_max' => 'The longest time is :days days.',
@@ -315,6 +321,13 @@ return [
             'time_hint_stage_stale' => 'Checked every minute. Fires once per stay in the stage (re-entering the stage allows a new firing). Won/lost stages are left out.',
             'time_hint_no_activity' => 'Checked every minute. Contact = an activity linked to the lead (except tasks and system records) or a WhatsApp message. Fires once per period without contact.',
             'time_run_once_hint' => 'With a time trigger, untick "Run only once per lead" to fire again when the lead comes back to the stage or goes quiet again.',
+            'msg_keywords' => 'Words or phrases (optional)',
+            'msg_keywords_placeholder' => 'schedule, book, time',
+            'msg_keywords_hint' => 'Separated by commas. Fires if the message (or the photo/video caption) contains any of them from the start of a word, ignoring case and accents: “time” matches “times”, but “book” does not match “rebook”. Empty = any message. Audio, stickers and others without text only fire with an empty list. Works for the official number and WAHA, only in one-to-one chats with a linked lead (including the first message, which creates the lead); messages sent by the team or by automations never fire.',
+            'msg_window' => 'At most once per lead every (minutes)',
+            'msg_window_hint' => 'Several messages in a row give a single run. Messages without the words do not count. From 1 to 1440 minutes (24 hours).',
+            'msg_any' => 'Any message',
+            'msg_window_summary' => '1× every :minutes min',
             'pending_waits' => 'Waits',
             'pending_waits_count' => ':count waiting',
             'cancel_waits' => 'Cancel pending waits',
@@ -330,6 +343,12 @@ return [
     ],
 
     'recipes' => [
+        'lead_wants_schedule' => [
+            'name' => 'Notify when the lead wants to book',
+            'description' => 'When the lead sends a WhatsApp message with "schedule", "book" or "time", notifies the team on WhatsApp with an excerpt of the message (at most 1 notice per lead per hour). Enter the team number.',
+            'keywords' => 'schedule, book, time',
+            'message' => '{{nome}} wrote: “{{mensagem}}”. Open: {{link}}',
+        ],
         'whatsapp_follow_up' => [
             'name' => 'WhatsApp follow-up until the lead replies',
             'description' => 'When the lead enters the chosen stage, sends an approved template through the official API; with no reply, sends another one in 24 hours and one more 48 hours later. Stops if the lead replies or changes stage. Choose the stage and the templates.',
@@ -420,7 +439,7 @@ return [
         'assignee_fixed' => 'Fixed user',
         'whatsapp_to' => 'Number(s) or group (…@g.us)',
         'message' => 'Message',
-        'placeholders' => 'You may use {{lead}}, {{nome}}, {{etapa}}, {{funil}}, {{responsavel}} and {{link}}.',
+        'placeholders' => 'You may use {{lead}}, {{nome}}, {{etapa}}, {{funil}}, {{responsavel}} and {{link}}. With the "Lead message on WhatsApp" trigger, also {{mensagem}}.',
         'whatsapp_off' => 'The notice WhatsApp (WHATSAPP_NOTIFY_SESSION) is not configured in this CRM: the action will be recorded as skipped.',
         'url' => 'URL (POST JSON)',
         'secret' => 'Secret (optional, sent in the X-Automation-Secret header)',

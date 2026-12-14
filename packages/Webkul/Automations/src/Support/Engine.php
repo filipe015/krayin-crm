@@ -4,6 +4,7 @@ namespace Webkul\Automations\Support;
 
 use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 use Webkul\Automations\Models\AutomationRule;
@@ -31,6 +32,9 @@ use Webkul\Lead\Models\Lead;
  * Fase 2: an "Esperar" block counts like an action for the claim (the run is claimed before the first
  * action OR wait, so the same event never stores two waits). A live wait leaves the run as "waiting"
  * and a row in automation_waits; resume() continues the SAME run later (see automations:tick).
+ *
+ * "Mensagem do lead no WhatsApp" (lead_message) also has a window: at most one claimed run per lead
+ * and rule every trigger_config.window_minutes (see claim()), so a burst of messages gives one run.
  */
 class Engine
 {
@@ -65,9 +69,10 @@ class Engine
 
         $eventHash = sha1(implode('|', [$rule->id, $lead->id, $trigger, json_encode(self::sorted($context))]));
         $dry = $rule->isTest();
+        $vars = self::vars($rule, $context);
 
         if ($rule->isFlow()) {
-            return $this->runFlow($rule, $lead, $trigger, $eventHash, $dry, $depth, $chain);
+            return $this->runFlow($rule, $lead, $trigger, $eventHash, $dry, $depth, $chain, $vars);
         }
 
         [$passes, $checks] = ConditionEvaluator::evaluate((array) $rule->conditions, $lead);
@@ -84,13 +89,13 @@ class Engine
             default => 'evt:'.$eventHash,
         };
 
-        $run = $this->claim($rule, $lead, $trigger, $depth, $key);
+        $run = $this->claim($rule, $lead, $trigger, $depth, $key, $eventHash);
 
         if (! $run) {
             return null;
         }
 
-        return $this->execute($run, $rule, $lead, $checks, $dry, $depth, $chain);
+        return $this->execute($run, $rule, $lead, $checks, $dry, $depth, $chain, $vars);
     }
 
     /**
@@ -114,14 +119,14 @@ class Engine
             'status' => AutomationRun::STATUS_RUNNING, 'depth' => 0, 'created_at' => now(),
         ]);
 
-        return $this->execute($run, $rule, $lead, $checks, true, 0, []);
+        return $this->execute($run, $rule, $lead, $checks, true, 0, [], self::vars($rule, null));
     }
 
     /**
      * @param  list<array<string, mixed>>  $checks
      * @param  list<string>  $chain
      */
-    private function execute(AutomationRun $run, AutomationRule $rule, Lead $lead, array $checks, bool $dry, int $depth, array $chain): AutomationRun
+    private function execute(AutomationRun $run, AutomationRule $rule, Lead $lead, array $checks, bool $dry, int $depth, array $chain, array $vars = []): AutomationRun
     {
         $started = microtime(true);
         $steps = $checks;
@@ -149,7 +154,7 @@ class Engine
                         break;
                     }
                 }
-            });
+            }, $vars);
         } catch (Throwable $exception) {
             report($exception);
             $error = $exception->getMessage();
@@ -180,7 +185,7 @@ class Engine
     /**
      * @param  list<string>  $chain
      */
-    private function runFlow(AutomationRule $rule, Lead $lead, string $trigger, string $eventHash, bool $dry, int $depth, array $chain): ?AutomationRun
+    private function runFlow(AutomationRule $rule, Lead $lead, string $trigger, string $eventHash, bool $dry, int $depth, array $chain, array $vars = []): ?AutomationRun
     {
         $flow = (array) $rule->flow;
         $start = FlowGraph::trigger($flow);
@@ -206,13 +211,13 @@ class Engine
             default => 'evt:'.$eventHash,
         };
 
-        $run = $this->claim($rule, $lead, $trigger, $depth, $key);
+        $run = $this->claim($rule, $lead, $trigger, $depth, $key, $eventHash);
 
         if (! $run) {
             return null;
         }
 
-        return $this->executeFlow($run, $flow, $first, $steps, $rule, $lead, $dry, $depth, $chain);
+        return $this->executeFlow($run, $flow, $first, $steps, $rule, $lead, $dry, $depth, $chain, $vars);
     }
 
     private function simulateFlow(AutomationRule $rule, Lead $lead): AutomationRun
@@ -235,7 +240,7 @@ class Engine
             'status' => AutomationRun::STATUS_RUNNING, 'depth' => 0, 'created_at' => now(),
         ]);
 
-        return $this->executeFlow($run, $flow, $first, $steps, $rule, $lead, true, 0, []);
+        return $this->executeFlow($run, $flow, $first, $steps, $rule, $lead, true, 0, [], self::vars($rule, null));
     }
 
     /**
@@ -244,7 +249,7 @@ class Engine
      * @param  list<array<string, mixed>>  $steps
      * @param  list<string>  $chain
      */
-    private function executeFlow(AutomationRun $run, array $flow, array $first, array $steps, AutomationRule $rule, Lead $lead, bool $dry, int $depth, array $chain): AutomationRun
+    private function executeFlow(AutomationRun $run, array $flow, array $first, array $steps, AutomationRule $rule, Lead $lead, bool $dry, int $depth, array $chain, array $vars = []): AutomationRun
     {
         $started = microtime(true);
         $error = null;
@@ -255,7 +260,7 @@ class Engine
             AutomationContext::run($depth + 1, [...$chain, AutomationContext::key($rule->id, $lead->id)], $rule->name, function () use ($flow, $first, $lead, $rule, $dry, $live, &$steps, &$error, &$waiting) {
                 [, $more, $error, $waiting] = $this->walk($flow, $first, $lead, $rule, false, $dry, $live);
                 $steps = [...$steps, ...$more];
-            });
+            }, $vars);
         } catch (Throwable $exception) {
             report($exception);
             $error = $exception->getMessage();
@@ -536,7 +541,7 @@ class Engine
                 AutomationContext::run($depth + 1, [...$chain, AutomationContext::key($rule->id, $lead->id)], $rule->name, function () use ($flow, $nodes, $next, $lead, $rule, $live, &$steps, &$error, &$waiting) {
                     [, $more, $error, $waiting] = $this->walk($flow, $nodes[$next], $lead, $rule, false, false, $live);
                     $steps = [...$steps, ...$more];
-                });
+                }, self::vars($rule, []));
             } catch (Throwable $exception) {
                 report($exception);
                 $error = $exception->getMessage();
@@ -648,8 +653,48 @@ class Engine
 
     /**
      * Inserts the run with its key; a second one with the same key means it already ran (or runs).
+     *
+     * With a window (lead_message), the check "no run of this rule on this lead in the last N minutes"
+     * and the insert happen under a lock on the rule's row, so two webhooks of the same burst handled
+     * at the same time (two workers) still give one run. Only claimed runs of the same mode count (a
+     * test run does not hold back the live ones); a message that did not match never got here, so it
+     * does not use the window. A run held back is recorded as "Ignorada", with the reason.
      */
-    private function claim(AutomationRule $rule, Lead $lead, string $trigger, int $depth, string $key): ?AutomationRun
+    private function claim(AutomationRule $rule, Lead $lead, string $trigger, int $depth, string $key, ?string $eventHash = null): ?AutomationRun
+    {
+        $window = TriggerMatcher::windowMinutes($rule);
+
+        if ($window === 0) {
+            return $this->insertClaim($rule, $lead, $trigger, $depth, $key);
+        }
+
+        $held = false;
+
+        $run = DB::transaction(function () use ($rule, $lead, $trigger, $depth, $key, $window, &$held) {
+            AutomationRule::query()->whereKey($rule->id)->lockForUpdate()->value('id');
+
+            $held = AutomationRun::query()
+                ->where('rule_id', $rule->id)
+                ->where('lead_id', $lead->id)
+                ->where('created_at', '>=', now()->subMinutes($window))
+                ->where(fn ($query) => str_starts_with($key, 'dry:')
+                    ? $query->where('idempotency_key', 'like', 'dry:%')
+                    : $query->where('idempotency_key', 'like', 'evt:%')->orWhere('idempotency_key', 'like', 'once:%'))
+                ->exists();
+
+            return $held ? null : $this->insertClaim($rule, $lead, $trigger, $depth, $key);
+        });
+
+        if ($held && $eventHash !== null) {
+            $text = trans('automations::app.engine.window_held', ['minutes' => $window]);
+
+            $this->record($rule, $lead, $trigger, AutomationRun::STATUS_SKIPPED, [['action' => 'trigger', 'status' => 'skipped', 'detail' => $text]], $text, $depth, 'skip:'.$eventHash, 0);
+        }
+
+        return $run;
+    }
+
+    private function insertClaim(AutomationRule $rule, Lead $lead, string $trigger, int $depth, string $key): ?AutomationRun
     {
         try {
             return AutomationRun::query()->create([
@@ -682,6 +727,22 @@ class Engine
         } catch (UniqueConstraintViolationException) {
             return AutomationRun::query()->where('idempotency_key', $key)->firstOrFail();
         }
+    }
+
+    /**
+     * Placeholders of the event for the actions: {{mensagem}} for "Mensagem do lead no WhatsApp" (empty
+     * after a wait; a sample in a simulation, $context null).
+     *
+     * @param  array<string, mixed>|null  $context
+     * @return array<string, string>
+     */
+    private static function vars(AutomationRule $rule, ?array $context): array
+    {
+        if ($rule->trigger_type !== AutomationRule::TRIGGER_LEAD_MESSAGE) {
+            return [];
+        }
+
+        return ['mensagem' => $context === null ? trans('automations::app.engine.sample_message') : (string) ($context['excerpt'] ?? '')];
     }
 
     /**
