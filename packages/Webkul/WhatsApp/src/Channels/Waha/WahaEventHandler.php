@@ -5,8 +5,10 @@ namespace Webkul\WhatsApp\Channels\Waha;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Throwable;
 use Webkul\WhatsApp\Api\Support\WebhookEvents;
 use Webkul\WhatsApp\Channels\Events\InboundMessage;
 use Webkul\WhatsApp\Channels\Events\MessageAck;
@@ -297,17 +299,64 @@ class WahaEventHandler
             $createdLead = $this->autoLead->createdLeadId !== null;
         }
 
+        $direct = ! preg_match('/@(g\.us|broadcast|newsletter)$/', (string) $conversation->chat_id);
+
         // Outgoing webhook "message.received" for automations (n8n): every new message from a
         // contact in a one-to-one chat; groups, broadcasts and channels never produce it. Delivered
         // after the response, so it can never lose or delay the message.
-        if ($message->wasRecentlyCreated && ! $event->fromMe && ! preg_match('/@(g\.us|broadcast|newsletter)$/', (string) $conversation->chat_id)) {
+        if ($message->wasRecentlyCreated && ! $event->fromMe && $direct) {
             WebhookEvents::record('message.received', ['message_id' => $message->id]);
+        }
+
+        // CRM automations ("Mensagem do lead no WhatsApp"): a new message from the lead, also the one
+        // that just opened the lead. Never ours, never a group, never an unsupported type.
+        if ($message->wasRecentlyCreated && ! $event->fromMe && $direct && $event->unsupported === null && $conversation->lead_id !== null) {
+            self::announceToAutomations((int) $conversation->lead_id, $message);
         }
 
         // WHATSAPP_NOTIFY_EVENTS=new_message: a received message in a conversation with a lead
         // (not the one that just opened the lead, which got its own notice). Never throws.
         if ($message->wasRecentlyCreated && ! $event->fromMe && $event->unsupported === null && ! $createdLead && $conversation->lead_id !== null) {
             $this->notifier->newMessage($conversation, $message);
+        }
+    }
+
+    /**
+     * Laravel event "whatsapp.lead.message.received" (leadId, [id, type, text, excerpt]), dispatched
+     * after the response (defer(): after the response on a request, after the command or the job in
+     * the console / a queue), so a failing rule never breaks the webhook. always(): also when the
+     * response is an error (a later message of the same payload failed), since a redelivery would not
+     * create this message again. The Automations listener only queues jobs: with a real queue nothing
+     * slow runs here; with QUEUE_CONNECTION=sync the rules run in this same PHP process, after the body
+     * went out but before the request ends (mod_php keeps the connection), as for every other trigger.
+     * Only when someone listens (the Automations module); every failure is only reported.
+     */
+    private static function announceToAutomations(int $leadId, Message $message): void
+    {
+        $name = 'whatsapp.lead.message.received';
+
+        try {
+            // Its own listeners only (hasListeners() is always true with a "*" listener installed).
+            if (! isset(Event::getRawListeners()[$name])) {
+                return;
+            }
+
+            $payload = [
+                'id'      => (int) $message->id,
+                'type'    => (string) $message->message_type,
+                'text'    => (string) $message->content,
+                'excerpt' => AgentNotifier::excerpt($message),
+            ];
+
+            \Illuminate\Support\defer(function () use ($name, $leadId, $payload) {
+                try {
+                    Event::dispatch($name, [$leadId, $payload]);
+                } catch (Throwable $exception) {
+                    report($exception);
+                }
+            })->always();
+        } catch (Throwable $exception) {
+            report($exception);
         }
     }
 

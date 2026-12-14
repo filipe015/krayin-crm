@@ -7,15 +7,28 @@ use Illuminate\Support\Str;
 use Webkul\Lead\Models\Lead;
 
 /**
- * {{lead}}, {{nome}}, {{etapa}}, {{funil}}, {{responsavel}} and {{link}} in a free text.
+ * {{lead}}, {{nome}}, {{etapa}}, {{funil}}, {{responsavel}} and {{link}} in a free text, plus the
+ * placeholders of the event that fired the rule ({{mensagem}}: the lead's WhatsApp message, see
+ * AutomationContext::vars()). One pass only: a "{{link}}" inside a replaced value (a message the lead
+ * wrote) is never expanded.
  */
 final class Placeholders
 {
     public const KEYS = ['lead', 'nome', 'etapa', 'funil', 'responsavel', 'link'];
 
-    public static function render(string $text, Lead $lead): string
+    /**
+     * @param  bool  $html  the text may end up as HTML (a task title): the event values, written by
+     *                      third parties, lose their "<" and ">"
+     */
+    public static function render(string $text, Lead $lead, bool $html = false): string
     {
-        $values = self::values($lead);
+        $vars = AutomationContext::vars();
+
+        if ($html) {
+            $vars = array_map(fn ($value) => str_replace(['<', '>'], ['‹', '›'], $value), $vars);
+        }
+
+        $values = self::values($lead) + $vars;
 
         $rendered = preg_replace_callback('/\{\{\s*([a-z_]+)\s*\}\}/i', function (array $match) use ($values) {
             $key = strtolower($match[1]);

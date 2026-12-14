@@ -6,9 +6,9 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
- * "Usar modelo": six ready flows (Fase 2 added "sem resposta em 24h" with an Esperar block and "parado
+ * "Usar modelo": seven ready flows (Fase 2 added "sem resposta em 24h" with an Esperar block and "parado
  * 3 dias na etapa" with a time trigger; "Follow-up por WhatsApp até o lead responder" sends approved
- * templates with waits cancelled by the lead's reply; won → Onboarding and lost → Recuperação are NOT recipes: transferring a won/lost lead drops it from the won/lost reports, use Regras de funil for those). Pipelines are guessed by name (Pré-Vendas, Closer, Onboarding,
+ * templates with waits cancelled by the lead's reply; "Avisar quando o lead quiser agendar" uses the WhatsApp message trigger; won → Onboarding and lost → Recuperação are NOT recipes: transferring a won/lost lead drops it from the won/lost reports, use Regras de funil for those). Pipelines are guessed by name (Pré-Vendas, Closer, Onboarding,
  * Recuperação) when this CRM has them; everything else is left for the person to pick. A recipe is
  * always born in test mode, so its first runs only show in the history what it would do.
  */
@@ -59,6 +59,13 @@ final class Recipes
             [
                 'key' => 'whatsapp_follow_up',
                 'rule' => self::whatsAppFollowUp(),
+            ],
+            // O lead escreveu no WhatsApp sobre horário → aviso à equipe (no máximo 1 por hora por lead).
+            [
+                'key' => 'lead_wants_schedule',
+                'rule' => self::rule('lead_wants_schedule', 'lead_message', ['keywords' => trans('automations::app.recipes.lead_wants_schedule.keywords'), 'window_minutes' => 60], [], [
+                    ['type' => 'notify_whatsapp', 'to' => '', 'message' => trans('automations::app.recipes.lead_wants_schedule.message')],
+                ], false),
             ],
         ];
     }

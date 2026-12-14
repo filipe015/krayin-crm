@@ -80,7 +80,7 @@ class AutomationsServiceProvider extends ServiceProvider
     }
 
     /**
-     * The four triggers. Every listener returns at once while the module is off, and none of them
+     * The event triggers. Every listener returns at once while the module is off, and none of them
      * can break the save of a lead (EventRouter only logs).
      *
      * Stage changes are read from the model's "updated" event (old stage = getOriginal), not from
@@ -134,6 +134,21 @@ class AutomationsServiceProvider extends ServiceProvider
             }
 
             EventRouter::fire(AutomationRule::TRIGGER_ACTIVITY_CREATED, $leadId, ['activity_id' => $activityId, 'activity_type' => (string) $type]);
+        });
+
+        // "Mensagem do lead no WhatsApp": announced by the WhatsApp package after the webhook's response
+        // (never inside it), only for new messages FROM the lead in a one-to-one chat. Without the
+        // WhatsApp package nothing is announced; without this module nobody listens.
+        Event::listen('whatsapp.lead.message.received', function (int $leadId, array $message) {
+            if (! EventRouter::enabled()) {
+                return;
+            }
+
+            EventRouter::fire(AutomationRule::TRIGGER_LEAD_MESSAGE, $leadId, [
+                'message_id' => (int) ($message['id'] ?? 0),
+                'text' => mb_substr((string) ($message['text'] ?? ''), 0, 2000),
+                'excerpt' => mb_substr((string) ($message['excerpt'] ?? ''), 0, 200),
+            ]);
         });
     }
 }

@@ -40,6 +40,7 @@ return [
         'lead_created' => 'Lead criado',
         'tag_added' => 'Etiqueta adicionada',
         'activity_created' => 'Atividade criada',
+        'lead_message' => 'Mensagem do lead no WhatsApp',
         'simulation' => 'Simulação',
         'stage_stale' => 'Lead parado na etapa há…',
         'no_activity' => 'Lead sem atividade/contato há…',
@@ -96,6 +97,8 @@ return [
     ],
 
     'engine' => [
+        'window_held' => 'Ignorada: esta automação já rodou para este lead nos últimos :minutes minutos (janela do gatilho).',
+        'sample_message' => '[mensagem do lead]',
         'would_wait' => 'Esperaria :duration (até :date). Em Teste/Simular o fluxo não espera de verdade e segue.',
         'waiting_until' => 'Esperando até :date (:duration).',
         'wait_limit' => 'Limite de :max esperas pendentes do CRM atingido: a espera não foi criada e o fluxo parou aqui.',
@@ -174,6 +177,9 @@ return [
     ],
 
     'validation' => [
+        'keywords' => 'Use até 30 palavras ou expressões separadas por vírgula (até 500 caracteres).',
+        'window' => 'Informe um número inteiro de minutos entre 1 e 1440.',
+        'keywords_letters' => 'Cada palavra ou expressão precisa ter ao menos uma letra ou número (só emoji ou alfabeto não latino não servem).',
         'time_stage' => 'Escolha uma etapa aberta (não ganho/perdido) do funil escolhido.',
         'amount' => 'Informe um tempo inteiro maior que zero.',
         'amount_max' => 'O tempo máximo é de :days dias.',
@@ -315,6 +321,13 @@ return [
             'time_hint_stage_stale' => 'Verificado a cada minuto. Dispara uma vez por permanência na etapa (reentrar na etapa permite um novo disparo). Etapas de ganho/perdido ficam de fora.',
             'time_hint_no_activity' => 'Verificado a cada minuto. Contato = atividade ligada ao lead (exceto tarefas e registros do sistema) ou mensagem de WhatsApp. Dispara uma vez por período sem contato.',
             'time_run_once_hint' => 'Com gatilho de tempo, desmarque "Rodar só uma vez por lead" para disparar de novo quando o lead voltar à etapa ou ficar sem contato outra vez.',
+            'msg_keywords' => 'Palavras ou expressões (opcional)',
+            'msg_keywords_placeholder' => 'agendar, marcar, horário',
+            'msg_keywords_hint' => 'Separadas por vírgula. Dispara se a mensagem (ou a legenda da foto/vídeo) contiver qualquer uma a partir do início de uma palavra, sem diferenciar maiúsculas nem acentos: “horário” vale para “horários”, mas “marcar” não vale para “desmarcar”. Vazio = qualquer mensagem. Áudio, figurinha e outros sem texto só disparam com a lista vazia. Vale para o número oficial e o WAHA, só em conversa individual com lead vinculado (inclusive a primeira mensagem, que cria o lead); mensagens enviadas pela equipe ou por automações nunca disparam.',
+            'msg_window' => 'No máximo 1 vez por lead a cada (minutos)',
+            'msg_window_hint' => 'Várias mensagens seguidas geram uma execução só. Mensagens que não contêm as palavras não contam. De 1 a 1440 minutos (24 horas).',
+            'msg_any' => 'Qualquer mensagem',
+            'msg_window_summary' => '1× a cada :minutes min',
             'pending_waits' => 'Esperas',
             'pending_waits_count' => ':count esperando',
             'cancel_waits' => 'Cancelar esperas pendentes',
@@ -330,6 +343,12 @@ return [
     ],
 
     'recipes' => [
+        'lead_wants_schedule' => [
+            'name' => 'Avisar quando o lead quiser agendar',
+            'description' => 'Quando o lead manda no WhatsApp uma mensagem com "agendar", "marcar" ou "horário", avisa a equipe no WhatsApp com o trecho da mensagem (no máximo 1 aviso por lead a cada hora). Informe o número da equipe.',
+            'keywords' => 'agendar, marcar, horário',
+            'message' => '{{nome}} mandou: “{{mensagem}}”. Abrir: {{link}}',
+        ],
         'whatsapp_follow_up' => [
             'name' => 'Follow-up por WhatsApp até o lead responder',
             'description' => 'Quando o lead entra na etapa escolhida, envia um modelo aprovado pela API oficial; sem resposta, envia outro em 24 horas e mais um 48 horas depois. Para se o lead responder ou mudar de etapa. Escolha a etapa e os modelos.',
@@ -420,7 +439,7 @@ return [
         'assignee_fixed' => 'Usuário fixo',
         'whatsapp_to' => 'Número(s) ou grupo (…@g.us)',
         'message' => 'Mensagem',
-        'placeholders' => 'Pode usar {{lead}}, {{nome}}, {{etapa}}, {{funil}}, {{responsavel}} e {{link}}.',
+        'placeholders' => 'Pode usar {{lead}}, {{nome}}, {{etapa}}, {{funil}}, {{responsavel}} e {{link}}. Com o gatilho "Mensagem do lead no WhatsApp", também {{mensagem}}.',
         'whatsapp_off' => 'O WhatsApp de avisos (WHATSAPP_NOTIFY_SESSION) não está configurado neste CRM: a ação será registrada como ignorada.',
         'url' => 'URL (POST JSON)',
         'secret' => 'Segredo (opcional, vai no cabeçalho X-Automation-Secret)',

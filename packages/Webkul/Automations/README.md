@@ -9,7 +9,7 @@ O que cada bloco faz é o mesmo das regras "Quando… Se… Então…" da Fase 1
 
 - **Quando** (gatilho): lead entrou em uma etapa (funil + etapa, opcionalmente "vindo da etapa X"),
   lead criado (filtros opcionais: origem e canal = tipo do lead), etiqueta adicionada, atividade criada
-  (tipo: reunião, ligação, tarefa…).
+  (tipo: reunião, ligação, tarefa…), **mensagem do lead no WhatsApp** (veja abaixo).
 - **Se** (condições opcionais, todas precisam valer): funil, etapa, origem, tem a etiqueta, responsável,
   campo do lead = valor. São checadas com o lead **como está quando a regra roda**.
 - **Então** (1 a 10 ações, em ordem; a 1ª que falhar interrompe as seguintes):
@@ -22,7 +22,7 @@ O que cada bloco faz é o mesmo das regras "Quando… Se… Então…" da Fase 1
     responsável = dono do lead ou usuário fixo);
   - `notify_whatsapp` – aviso de texto livre para a **equipe** (número(s) ou grupo `…@g.us`) usando o mesmo
     canal dos avisos do módulo WhatsApp (`SendAgentNotification`, via WAHA). Placeholders: `{{lead}}`,
-    `{{nome}}`, `{{etapa}}`, `{{funil}}`, `{{responsavel}}`, `{{link}}`;
+    `{{nome}}`, `{{etapa}}`, `{{funil}}`, `{{responsavel}}`, `{{link}}` e, com o gatilho de mensagem, `{{mensagem}}`;
   - `webhook` – POST JSON com os dados básicos do lead (id, título, valor, funil, etapa, responsável, origem,
     etiquetas, nome/e-mails/telefones do contato, link). Cabeçalho opcional `X-Automation-Secret`, timeout de
     5 s, **uma tentativa só**, sem seguir redirecionamentos;
@@ -292,6 +292,42 @@ antiga na tela já mostra o fluxo equivalente (ela vira fluxo ao salvar).
 - A janela de 24 h da Meta não importa aqui (modelo aprovado pode ser enviado a qualquer hora); a cobrança da Meta pelos
   modelos vale normalmente.
 
+## Gatilho "Mensagem do lead no WhatsApp" (`lead_message`)
+
+- Dispara para **toda mensagem nova recebida** (número oficial ou WAHA) numa conversa individual **com lead vinculado**,
+  inclusive a primeira, que acabou de criar o lead. Nunca para mensagens enviadas pela equipe ou por automações, grupos,
+  listas de transmissão, canais ou tipos não suportados.
+- `trigger_config`: `keywords` (palavras/expressões separadas por vírgula; casa se o texto **ou a legenda** contiver
+  qualquer uma **a partir do início de uma palavra**, sem diferenciar maiúsculas nem acentos: "horário" casa "horários",
+  "marcar" não casa "desmarcar", expressões com várias palavras continuam valendo; vazio = qualquer mensagem;
+  áudio/figurinha sem texto **não** casa quando há palavras; palavra sem letra nem número depois de normalizada — só
+  emoji, alfabeto que não vira latino — é recusada ao salvar e, se chegar ao motor, não casa com nada) e
+  `window_minutes` (1 a 1440, padrão 60; não existe "sem limite"). Sem migration: fica no bloco Gatilho
+  (`flow`) e em `trigger_config`, como os outros gatilhos.
+- **Janela**: no máximo uma execução por lead e por regra a cada N minutos. A checagem e a reserva da execução acontecem
+  sob um lock na linha da regra (`SELECT … FOR UPDATE`), então duas mensagens tratadas ao mesmo tempo por workers
+  diferentes também geram uma execução só. Contam só execuções reservadas do mesmo modo (Teste não segura a Ligada); as
+  seguradas ficam no histórico como **Ignorada** ("janela do gatilho"); mensagem que não casa nem chega lá e não gasta a
+  janela. "Rodar só uma vez por lead" continua valendo por cima.
+- `{{mensagem}}`: trecho curto, em uma linha, da mensagem que disparou (mídia sem texto vira `[áudio]`, `[imagem]`…, como
+  nos avisos `WHATSAPP_NOTIFY_*`). Substituição em uma passada: um `{{link}}` escrito pelo lead não é expandido; no título
+  de tarefa os `<`/`>` da mensagem viram `‹`/`›`. Depois de um bloco Esperar fica vazio; em Simular/Teste usa um exemplo.
+- Acoplamento opcional nos dois sentidos: o módulo WhatsApp dispara o evento Laravel `whatsapp.lead.message.received`
+  (`leadId`, `[id, type, text, excerpt]`) só se alguém escuta, **depois da resposta** do webhook (`defer()->always()`:
+  depois da resposta numa requisição — mesmo quando ela é erro porque outra mensagem do mesmo payload falhou —, depois
+  do comando/job no console ou na fila) e sem nunca lançar erro no webhook; este módulo escuta e não faz nada com
+  `AUTOMATIONS_ENABLED=false`. O ouvinte só enfileira `RunAutomationRule`: em produção (fila `database` + worker) nada
+  lento roda no webhook. Com `QUEUE_CONNECTION=sync` a regra inteira (inclusive uma ação webhook) roda no mesmo processo
+  PHP, depois de o corpo da resposta sair mas antes de a requisição terminar (o mod_php do container segura a conexão),
+  então **atrasa a resposta ao WAHA/Meta** — igual aos outros gatilhos com fila `sync`. Não use `sync` em produção.
+- Laço: só mensagem **recebida** dispara, então as ações que enviam mensagem não redisparam a regra. Se a ação envia um
+  modelo ao lead e o outro lado responde sozinho (resposta automática), a janela e o teto diário
+  (`AUTOMATIONS_WHATSAPP_DAILY_PER_LEAD`) seguram. A janela não pode ser desligada (mínimo 1 minuto): um aviso cujo
+  destino também é um número atendido pelo CRM volta como mensagem recebida, e a janela impede o laço.
+- Modelo pronto **"Avisar quando o lead quiser agendar"**: este gatilho com `agendar, marcar, horário`, janela 60, sem
+  "só uma vez por lead" (a tela desmarca essa opção ao escolher este gatilho; dá para marcar de novo), em Teste, avisando a equipe ("{{nome}} mandou: “{{mensagem}}”. Abrir: {{link}}") — falta só o
+  número de destino.
+
 ## Variáveis de ambiente
 
 | Variável | Padrão | O que faz |
@@ -430,5 +466,5 @@ para o Onboarding duas vezes (o original transferido + o clone). Use só uma das
 ## Testes
 
 ```bash
-php artisan test tests/Feature/AutomationsEngineTest.php tests/Feature/AutomationsScreenTest.php tests/Feature/AutomationsFlowTest.php tests/Feature/AutomationsWaitTest.php tests/Feature/AutomationsWhatsAppTest.php tests/Unit/Automations
+php artisan test tests/Feature/AutomationsEngineTest.php tests/Feature/AutomationsScreenTest.php tests/Feature/AutomationsFlowTest.php tests/Feature/AutomationsWaitTest.php tests/Feature/AutomationsWhatsAppTest.php tests/Feature/AutomationsLeadMessageTest.php tests/Unit/Automations
 ```

@@ -36,6 +36,9 @@ class AutomationRule extends Model
 
     public const TRIGGER_ACTIVITY_CREATED = 'activity_created';
 
+    /** A message the lead sent on WhatsApp (official number or WAHA), announced by the WhatsApp package. */
+    public const TRIGGER_LEAD_MESSAGE = 'lead_message';
+
     /** Fase 2: time triggers, checked every minute by automations:tick (not by lead events). */
     public const TRIGGER_STAGE_STALE = 'stage_stale';
 
@@ -48,6 +51,7 @@ class AutomationRule extends Model
         self::TRIGGER_LEAD_CREATED,
         self::TRIGGER_TAG_ADDED,
         self::TRIGGER_ACTIVITY_CREATED,
+        self::TRIGGER_LEAD_MESSAGE,
         ...self::TIME_TRIGGERS,
     ];
 

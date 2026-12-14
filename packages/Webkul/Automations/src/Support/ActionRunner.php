@@ -148,7 +148,7 @@ class ActionRunner
     private function createTask(array $action, Lead $lead, AutomationRule $rule, bool $dry): array
     {
         $days = max(0, min(365, (int) ($action['due_in_days'] ?? 1)));
-        $title = Str::limit(Placeholders::render((string) ($action['title'] ?? ''), $lead), 250, '');
+        $title = Str::limit(Placeholders::render((string) ($action['title'] ?? ''), $lead, html: true), 250, '');
         $userId = ($action['assignee'] ?? 'owner') === 'fixed' ? (int) ($action['user_id'] ?? 0) : (int) $lead->user_id;
 
         if ($userId > 0 && ! DB::table('users')->where('id', $userId)->where('status', 1)->exists()) {

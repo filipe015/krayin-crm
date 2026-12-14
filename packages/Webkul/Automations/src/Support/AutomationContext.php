@@ -17,7 +17,7 @@ namespace Webkul\Automations\Support;
  */
 final class AutomationContext
 {
-    /** @var list<array{depth: int, chain: list<string>, rule: string}> */
+    /** @var list<array{depth: int, chain: list<string>, rule: string, vars: array<string, string>}> */
     private static array $stack = [];
 
     /**
@@ -25,11 +25,12 @@ final class AutomationContext
      *
      * @param  list<string>  $chain  "ruleId:leadId" pairs already in the chain, this one included
      * @param  callable(): T  $callback
+     * @param  array<string, string>  $vars  placeholders of the event that fired the rule ({{mensagem}})
      * @return T
      */
-    public static function run(int $depth, array $chain, string $ruleName, callable $callback): mixed
+    public static function run(int $depth, array $chain, string $ruleName, callable $callback, array $vars = []): mixed
     {
-        self::$stack[] = ['depth' => $depth, 'chain' => array_values(array_unique($chain)), 'rule' => $ruleName];
+        self::$stack[] = ['depth' => $depth, 'chain' => array_values(array_unique($chain)), 'rule' => $ruleName, 'vars' => $vars];
 
         try {
             return $callback();
@@ -58,6 +59,17 @@ final class AutomationContext
     public static function ruleName(): ?string
     {
         return self::$stack === [] ? null : end(self::$stack)['rule'];
+    }
+
+    /**
+     * Placeholders of the event behind the rule running now (only that rule: a rule fired by its
+     * actions gets its own).
+     *
+     * @return array<string, string>
+     */
+    public static function vars(): array
+    {
+        return self::$stack === [] ? [] : end(self::$stack)['vars'];
     }
 
     public static function key(int $ruleId, int $leadId): string

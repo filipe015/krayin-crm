@@ -70,6 +70,18 @@
                 </select>
             </label>
 
+            <!-- Mensagem do lead no WhatsApp -->
+            <template v-if="c.trigger_type === 'lead_message'">
+                <label class="afl-field">{{ ui.msg_keywords }}
+                    <input type="text" v-model="c.keywords" maxlength="500" :placeholder="ui.msg_keywords_placeholder" :disabled="readOnly">
+                </label>
+                <p class="afl-muted">{{ ui.msg_keywords_hint }}</p>
+                <label class="afl-field">{{ ui.msg_window }}
+                    <input type="number" min="1" max="1440" step="1" v-model.number="c.window_minutes" :disabled="readOnly">
+                </label>
+                <p class="afl-muted">{{ ui.msg_window_hint }}</p>
+            </template>
+
             <!-- Gatilhos de tempo (Fase 2) -->
             <template v-if="TIME_TRIGGERS.includes(c.trigger_type)">
                 <div class="afl-inline">

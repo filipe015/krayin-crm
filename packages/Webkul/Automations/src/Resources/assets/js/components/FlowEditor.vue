@@ -246,6 +246,7 @@ function summary(data) {
             lead_created: () => [findName(o.sources, c.source_id), findName(o.types, c.type_id)].filter(Boolean).join(" · "),
             tag_added: () => findName(o.tags, c.tag_id),
             activity_created: () => o.activity_types.find((t) => t.value === c.activity_type)?.label,
+            lead_message: () => [c.keywords || ui.msg_any, ui.msg_window_summary.replace(":minutes", c.window_minutes)].join(" · "),
         }[c.trigger_type]?.() || "";
     }
 
@@ -271,6 +272,12 @@ function summary(data) {
 const client = computed(() => validate(nodes.value, edges.value, labels, props.maxNodes, props.maxWaitDays));
 
 const timeTriggered = computed(() => TIME_TRIGGERS.includes(nodes.value.find((n) => n.data.kind === "trigger")?.data.config.trigger_type));
+
+// "Mensagem do lead" fires on every new message: "only once per lead" would leave it silent after the first one.
+// Unticked when the trigger is chosen (never on opening a saved flow); the user can tick it again.
+watch(() => nodes.value.find((n) => n.data.kind === "trigger")?.data.config.trigger_type, (type, before) => {
+    if (type === "lead_message" && before !== type) runOnce.value = false;
+});
 
 function problemsOf(id) {
     return [...new Set([...(client.value.byNode[id] || []), ...(serverErrors.value.byNode[id] || [])])];

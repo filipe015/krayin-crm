@@ -125,6 +125,28 @@ final class RuleValidator
 
                 return ['activity_type' => filled($activityType) ? (string) $activityType : null];
 
+            case AutomationRule::TRIGGER_LEAD_MESSAGE:
+                // Words separated by commas (empty = any message) and the minimum gap between two runs
+                // for the same lead (1 to 1440 minutes). Stored cleaned: "agendar, marcar, horário".
+                $keywords = implode(', ', array_values(array_unique(array_filter(array_map(
+                    fn ($word) => trim((string) preg_replace('/\s+/u', ' ', $word)),
+                    explode(',', is_string($config['keywords'] ?? null) ? $config['keywords'] : ''),
+                ), fn ($word) => $word !== ''))));
+                $window = $config['window_minutes'] ?? 60;
+
+                if (mb_strlen($keywords) > 500 || count(TriggerMatcher::keywords($keywords)) > 30) {
+                    $errors['trigger_config.keywords'] = trans('automations::app.validation.keywords');
+                } elseif ($keywords !== '' && collect(explode(', ', $keywords))->contains(fn ($word) => ! TriggerMatcher::usable(TriggerMatcher::normalized($word)))) {
+                    // Emoji alone or an alphabet that does not become Latin: nothing left to compare.
+                    $errors['trigger_config.keywords'] = trans('automations::app.validation.keywords_letters');
+                }
+
+                if (! is_numeric($window) || (int) $window != $window || (int) $window < 1 || (int) $window > 1440) {
+                    $errors['trigger_config.window_minutes'] = trans('automations::app.validation.window');
+                }
+
+                return ['keywords' => $keywords, 'window_minutes' => is_numeric($window) ? (int) $window : 60];
+
             case AutomationRule::TRIGGER_STAGE_STALE:
             case AutomationRule::TRIGGER_NO_ACTIVITY:
                 // Fase 2: "parado na etapa há X" / "sem atividade há X". Funil e etapa são filtros opcionais.
