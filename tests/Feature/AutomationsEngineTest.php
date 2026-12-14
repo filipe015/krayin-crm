@@ -12,6 +12,7 @@ use Webkul\Automations\Models\AutomationRun;
 use Webkul\Automations\Support\AutomationContext;
 use Webkul\Automations\Support\ConditionEvaluator;
 use Webkul\Automations\Support\Engine;
+use Webkul\Automations\Support\RuleValidator;
 use Webkul\Lead\Models\Lead;
 use Webkul\Lead\Models\Pipeline;
 use Webkul\WhatsApp\Jobs\SendAgentNotification;
@@ -23,6 +24,8 @@ uses(DatabaseTransactions::class);
  * protection, test mode, history, purge and the master switch.
  */
 beforeEach(function () {
+    // No DNS in tests: *.example.com stands for a public host.
+    RuleValidator::$resolveUsing = fn (string $host) => str_ends_with($host, 'example.com') ? ['93.184.215.14'] : [];
     config(['automations.enabled' => true, 'automations.max_depth' => 3]);
     app()->setLocale('pt_BR');
     AutomationContext::reset();

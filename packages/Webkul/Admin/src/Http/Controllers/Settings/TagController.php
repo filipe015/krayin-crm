@@ -67,6 +67,8 @@ class TagController extends Controller
     {
         $tag = $this->tagRepository->findOrFail($id);
 
+        $this->abortIfNotAuthorized($tag);
+
         return new JsonResponse([
             'data' => $tag,
         ]);
@@ -77,6 +79,8 @@ class TagController extends Controller
      */
     public function update(int $id): JsonResponse
     {
+        $this->abortIfNotAuthorized($this->tagRepository->findOrFail($id));
+
         $this->validate(request(), [
             'name' => 'required|max:50|unique:tags,name,'.$id,
         ]);
@@ -102,6 +106,8 @@ class TagController extends Controller
     public function destroy(int $id): JsonResponse
     {
         $tag = $this->tagRepository->findOrFail($id);
+
+        $this->abortIfNotAuthorized($tag);
 
         try {
             Event::dispatch('settings.tag.delete.before', $id);
@@ -141,6 +147,16 @@ class TagController extends Controller
     {
         $indices = $massDestroyRequest->input('indices');
 
+        // Only the tags the logged user may see (null = no restriction).
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
+            $indices = $this->tagRepository->findWhereIn('id', $indices)
+                ->filter(fn ($tag) => in_array($tag->user_id, $userIds))
+                ->pluck('id')
+                ->all();
+        }
+
         try {
             foreach ($indices as $index) {
                 Event::dispatch('settings.tag.delete.before', $index);
@@ -157,6 +173,21 @@ class TagController extends Controller
             return new JsonResponse([
                 'message' => $e->getMessage(),
             ], 500);
+        }
+    }
+
+    /**
+     * Abort with 403 when the tag's owner is outside the logged user's view permission.
+     */
+    protected function abortIfNotAuthorized($tag): void
+    {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if (
+            $userIds !== null
+            && ! in_array($tag->user_id, $userIds)
+        ) {
+            abort(403);
         }
     }
 }

@@ -134,7 +134,7 @@ class Lead extends AbstractEntity
                     try {
                         Mail::queue(new Common([
                             'to' => data_get($lead->person->emails, '*.value'),
-                            'subject' => $this->replacePlaceholders($lead, $emailTemplate->subject),
+                            'subject' => $this->replacePlaceholders($lead, $emailTemplate->subject, self::CONTEXT_TEXT),
                             'body' => $this->replacePlaceholders($lead, $emailTemplate->content),
                         ]));
                     } catch (\Exception $e) {
@@ -152,7 +152,7 @@ class Lead extends AbstractEntity
                     try {
                         Mail::queue(new Common([
                             'to' => $lead->user->email,
-                            'subject' => $this->replacePlaceholders($lead, $emailTemplate->subject),
+                            'subject' => $this->replacePlaceholders($lead, $emailTemplate->subject, self::CONTEXT_TEXT),
                             'body' => $this->replacePlaceholders($lead, $emailTemplate->content),
                         ]));
                     } catch (\Exception $e) {

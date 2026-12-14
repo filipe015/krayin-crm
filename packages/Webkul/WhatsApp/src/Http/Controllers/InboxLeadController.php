@@ -54,7 +54,7 @@ class InboxLeadController extends Controller
             $userIds = bouncer()->getAuthorizedUserIds();
 
             abort_if(
-                $userIds && ! Lead::query()->whereKey($data['lead_id'])->whereIn('user_id', $userIds)->exists(),
+                $userIds !== null && ! Lead::query()->whereKey($data['lead_id'])->whereIn('user_id', $userIds)->exists(),
                 403,
             );
         }
@@ -133,7 +133,7 @@ class InboxLeadController extends Controller
         $existingId = $service->existingLeadId($conversation);
 
         if ($existingId !== null) {
-            $visible = ! $userIds || Lead::query()->whereKey($existingId)->whereIn('user_id', $userIds)->exists();
+            $visible = $userIds === null || Lead::query()->whereKey($existingId)->whereIn('user_id', $userIds)->exists();
 
             abort_unless($visible, 409, trans('whatsapp::app.inbox.lead_exists_hidden'));
 

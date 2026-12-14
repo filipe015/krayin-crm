@@ -13,7 +13,7 @@
                                 url="{{ route('admin.leads.attributes.update', $lead->id) }}"
                                 search-url="{{ route('admin.contacts.persons.search') }}"
                                 mode="change"
-                                :current-person='@json(['id' => $lead->person->id, 'name' => $lead->person->name])'
+                                :current-person='@json(['id' => $lead->person->id, 'name' => $lead->person->name], JSON_HEX_APOS | JSON_HEX_QUOT)'
                             ></v-lead-attach-person>
                         @endif
                     </div>
@@ -33,7 +33,9 @@
                     <div class="flex flex-col gap-1">
                         {!! view_render_event('admin.leads.view.person.name.before', ['lead' => $lead]) !!}
 
+                        <!-- v-pre: admin-provided person data must not be compiled as a Vue template (CSTI). -->
                         <a
+                            v-pre
                             href="{{ route('admin.contacts.persons.view', $lead->person->id) }}"
                             class="font-semibold text-brandColor"
                             target="_blank"
@@ -46,12 +48,13 @@
                         {!! view_render_event('admin.leads.view.person.job_title.before', ['lead' => $lead]) !!}
 
                         @if ($lead->person->job_title)
-                            <span class="dark:text-white">
+                            <!-- v-pre: admin-provided job title/organization must not be compiled as a Vue template (CSTI). -->
+                            <span v-pre class="dark:text-white">
                                 @if ($lead->person->organization)
-                                    @lang('admin::app.leads.view.persons.job-title', [
+                                    {{ trans('admin::app.leads.view.persons.job-title', [
                                         'job_title' => $lead->person->job_title,
                                         'organization' => $lead->person->organization->name
-                                    ])
+                                    ]) }}
                                 @else
                                     {{ $lead->person->job_title }}
                                 @endif

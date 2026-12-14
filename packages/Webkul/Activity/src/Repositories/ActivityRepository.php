@@ -136,7 +136,9 @@ class ActivityRepository extends Repository
                 $query->where('activities.is_done', (bool) $filters['is_done']);
             })
             ->where(function ($query) {
-                if ($userIds = bouncer()->getAuthorizedUserIds()) {
+                $userIds = bouncer()->getAuthorizedUserIds();
+
+                if ($userIds !== null) {
                     $query->whereIn('activities.user_id', $userIds)
                         ->orWhereIn('activity_participants.user_id', $userIds);
                 }

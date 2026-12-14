@@ -4,6 +4,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Webkul\Automations\Models\AutomationRule;
 use Webkul\Automations\Providers\AutomationsServiceProvider;
+use Webkul\Automations\Support\RuleValidator;
 use Webkul\Lead\Models\Pipeline;
 use Webkul\User\Models\User;
 
@@ -13,6 +14,8 @@ uses(DatabaseTransactions::class);
  * Configurações → Automação → Automações: the screen, validation, permissions, simulation, history.
  */
 beforeEach(function () {
+    // No DNS in tests: *.example.com stands for a public host.
+    RuleValidator::$resolveUsing = fn (string $host) => str_ends_with($host, 'example.com') ? ['93.184.215.14'] : [];
     config(['automations.enabled' => true]);
     app()->setLocale('pt_BR');
 });

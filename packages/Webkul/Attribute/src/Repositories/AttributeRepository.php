@@ -3,6 +3,8 @@
 namespace Webkul\Attribute\Repositories;
 
 use Illuminate\Container\Container;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Webkul\Attribute\Contracts\Attribute;
 use Webkul\Core\Eloquent\Repository;
@@ -45,9 +47,10 @@ class AttributeRepository extends Repository
 
             foreach ($options as $optionInputs) {
                 $this->attributeOptionRepository->create(array_merge([
-                    'attribute_id' => $attribute->id,
                     'sort_order' => $sortOrder++,
-                ], $optionInputs));
+                ], Arr::only($optionInputs, ['name', 'sort_order']), [
+                    'attribute_id' => $attribute->id,
+                ]));
             }
         }
 
@@ -74,20 +77,28 @@ class AttributeRepository extends Repository
         }
 
         foreach ($data['options'] as $optionId => $optionInputs) {
-            $isNew = $optionInputs['isNew'] == 'true';
+            $isNew = ($optionInputs['isNew'] ?? null) == 'true';
+
+            // The option always belongs to this attribute: attribute_id never comes from the request.
+            $fields = Arr::only($optionInputs, ['name', 'sort_order']);
 
             if ($isNew) {
-                $this->attributeOptionRepository->create(array_merge([
+                $this->attributeOptionRepository->create(array_merge($fields, [
                     'attribute_id' => $attribute->id,
-                ], $optionInputs));
-            } else {
-                $isDelete = $optionInputs['isDelete'] == 'true';
+                ]));
 
-                if ($isDelete) {
-                    $this->attributeOptionRepository->delete($optionId);
-                } else {
-                    $this->attributeOptionRepository->update($optionInputs, $optionId);
-                }
+                continue;
+            }
+
+            // Existing options are only touched when they are this attribute's own.
+            if (! $attribute->options()->whereKey($optionId)->exists()) {
+                continue;
+            }
+
+            if (($optionInputs['isDelete'] ?? null) == 'true') {
+                $this->attributeOptionRepository->delete($optionId);
+            } else {
+                $this->attributeOptionRepository->update($fields, $optionId);
             }
         }
 
@@ -134,7 +145,7 @@ class AttributeRepository extends Repository
                 $userIds = bouncer()->getAuthorizedUserIds();
 
                 return $userRepository
-                    ->when(! empty($userIds), fn ($queryBuilder) => $queryBuilder->whereIn('users.id', $userIds))
+                    ->when($userIds !== null, fn ($queryBuilder) => $queryBuilder->whereIn('users.id', $userIds))
                     ->when(! empty($query), fn ($queryBuilder) => $queryBuilder->where('users.name', 'like', "%{$query}%"))
                     ->get();
             } elseif ($currentUser?->view_permission === 'individual') {
@@ -144,9 +155,56 @@ class AttributeRepository extends Repository
             return $userRepository->where('users.name', 'like', '%'.urldecode($query).'%')->get();
         }
 
+        if ($ownerColumn = $this->lookupOwnerColumn($lookup)) {
+            return $this->ownerScopedLookupQuery($lookup, $ownerColumn)
+                ->where($lookup['label_column'] ?? 'name', 'like', '%'.urldecode($query).'%')
+                ->get($columns);
+        }
+
         return app($lookup['repository'])->findWhere([
             [$lookup['label_column'] ?? 'name', 'like', '%'.urldecode($query).'%'],
         ], $columns);
+    }
+
+    /**
+     * Lookups whose records have an owner (leads, persons, organizations): the "user_id" column the
+     * logged user's view permission ("individual"/"group") is applied to. null = not owner-scoped.
+     *
+     * @param  array  $lookup
+     */
+    protected function lookupOwnerColumn($lookup): ?string
+    {
+        foreach ([
+            'LeadRepository' => 'leads.user_id',
+            'PersonRepository' => 'persons.user_id',
+            'OrganizationRepository' => 'organizations.user_id',
+        ] as $repository => $column) {
+            if (Str::endsWith($lookup['repository'] ?? '', '\\'.$repository)) {
+                return $column;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * A query on the lookup's model limited to the records the logged user may see. null from the
+     * bouncer = no restriction; an empty list matches nothing.
+     *
+     * @param  array  $lookup
+     * @return Builder
+     */
+    protected function ownerScopedLookupQuery($lookup, string $ownerColumn)
+    {
+        $query = app($lookup['repository'])->getModel()->newQuery();
+
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
+            $query->whereIn($ownerColumn, $userIds);
+        }
+
+        return $query;
     }
 
     /**
@@ -165,6 +223,16 @@ class AttributeRepository extends Repository
 
         if (! count($columns)) {
             $columns = [($lookup['value_column'] ?? 'id').' as id', ($lookup['label_column'] ?? 'name').' as name'];
+        }
+
+        if ($ownerColumn = $this->lookupOwnerColumn($lookup)) {
+            $query = $this->ownerScopedLookupQuery($lookup, $ownerColumn);
+
+            $keyName = $query->getModel()->getQualifiedKeyName();
+
+            return is_array($entityId)
+                ? $query->whereIn($keyName, $entityId)->get($columns)
+                : $query->where($keyName, $entityId)->first($columns);
         }
 
         if (is_array($entityId)) {
