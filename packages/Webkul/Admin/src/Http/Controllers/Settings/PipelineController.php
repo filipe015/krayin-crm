@@ -52,6 +52,7 @@ class PipelineController extends Controller
             'is_default' => request()->has('is_default') ? 1 : 0,
             'type' => in_array(request('type'), Pipeline::TYPES, true) ? request('type') : 'commercial',
             'counts_in_reports' => request()->boolean('counts_in_reports', true) ? 1 : 0,
+            'stages' => $this->withFixedStageCodes((array) request('stages', [])),
         ]);
 
         Event::dispatch('settings.pipeline.create.before');
@@ -155,5 +156,21 @@ class PipelineController extends Controller
         return response()->json([
             'message' => trans('admin::app.settings.pipelines.index.delete-failed'),
         ], 400);
+    }
+
+    /**
+     * The create form always sends the first, won and lost stages under these keys. The rest of the
+     * CRM (closing date, reports, goals, funnel rules, lost reasons) finds them by code, so their codes
+     * stay new, won and lost whatever the stages are called (renaming "Ganho" once made it "ganho").
+     */
+    private function withFixedStageCodes(array $stages): array
+    {
+        foreach (['stage_1' => 'new', 'stage_99' => 'won', 'stage_100' => 'lost'] as $key => $code) {
+            if (isset($stages[$key]) && is_array($stages[$key])) {
+                $stages[$key]['code'] = $code;
+            }
+        }
+
+        return $stages;
     }
 }
