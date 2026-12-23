@@ -217,7 +217,7 @@
                                         <input
                                             type="hidden"
                                             id="slug"
-                                            :value="slugify(element.name)"
+                                            :value="isDragable(element) ? slugify(element.name) : element.code"
                                             :name="'stages[' + element.id + '][code]'"
                                         />
 
