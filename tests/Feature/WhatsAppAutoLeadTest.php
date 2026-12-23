@@ -163,6 +163,47 @@ it('never opens a lead for a message we sent', function () {
     expect(zzConversation($phone)->lead_id)->toBeNull();
 });
 
+it('does not open a lead when the contact only answers a conversation we started', function () {
+    config(['whatsapp.auto_lead.mode' => 'all']);
+    \Illuminate\Support\Facades\Bus::fake([\Webkul\WhatsApp\Jobs\SendAgentNotification::class]);
+    config(['whatsapp.notify.to' => '11988887777', 'whatsapp.notify.session' => 'zz-avisos', 'whatsapp.notify.events' => 'new_lead,new_message']);
+
+    // The team writes first from the phone (weekly follow-up of a patient), then the patient answers.
+    $phone = zzPhone();
+    zzAutoWebhook(zzAutoMessage($phone, '3EB0US01', null, 'zz-auto', true))->assertOk();
+    zzAutoWebhook(zzAutoMessage($phone, '3EB0US02'))->assertOk();
+
+    expect(zzConversation($phone)->lead_id)->toBeNull()
+        ->and(AutoLead::startedByUs(zzConversation($phone)))->toBeTrue();
+
+    \Illuminate\Support\Facades\Bus::assertNotDispatched(\Webkul\WhatsApp\Jobs\SendAgentNotification::class);
+});
+
+it('still opens a lead when the contact answers a campaign', function () {
+    config(['whatsapp.auto_lead.mode' => 'all']);
+
+    $phone = zzPhone();
+    zzAutoWebhook(zzAutoMessage($phone, '3EB0CP01', null, 'zz-auto', true))->assertOk();
+    \Webkul\WhatsApp\Models\Message::query()
+        ->where('conversation_id', zzConversation($phone)->id)
+        ->update(['source' => \Webkul\WhatsApp\Models\Campaign::SOURCE]);
+
+    zzAutoWebhook(zzAutoMessage($phone, '3EB0CP02'))->assertOk();
+
+    expect(zzConversation($phone)->lead_id)->not->toBeNull();
+});
+
+it('still opens a lead when the contact writes first', function () {
+    config(['whatsapp.auto_lead.mode' => 'all']);
+
+    $phone = zzPhone();
+    zzAutoWebhook(zzAutoMessage($phone, '3EB0FI01'))->assertOk();
+    zzAutoWebhook(zzAutoMessage($phone, '3EB0FI02', null, 'zz-auto', true))->assertOk();
+
+    expect(zzConversation($phone)->lead_id)->not->toBeNull()
+        ->and(AutoLead::startedByUs(zzConversation($phone)))->toBeFalse();
+});
+
 it('uses the source from the env and the stage by id, falling back to the first stage for an unknown name', function () {
     config(['whatsapp.auto_lead.mode' => 'all', 'whatsapp.auto_lead.source' => 'ZZ Origem', 'whatsapp.auto_lead.stage_id' => $this->stages['Ganho']]);
 

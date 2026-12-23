@@ -7,7 +7,9 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Webkul\Lead\Models\Pipeline;
 use Webkul\Lead\Models\Stage;
+use Webkul\WhatsApp\Models\Campaign;
 use Webkul\WhatsApp\Models\Conversation;
+use Webkul\WhatsApp\Models\Message;
 
 /**
  * Opens a lead by itself when a contact writes in a conversation without one (mode manual |
@@ -43,6 +45,35 @@ class AutoLead
     }
 
     /**
+     * Outgoing messages that may open a conversation with someone who should become a lead
+     * when they answer (a campaign reaches people who are not leads yet).
+     */
+    public const PROSPECTING_SOURCES = [Campaign::SOURCE];
+
+    /**
+     * True when the team wrote first (from the phone, the Inbox or an automation): the contact
+     * is only answering someone the team already talks to, such as a patient in follow-up, so
+     * the reply is not a new lead. A conversation that came from an ad, or one a campaign
+     * opened, still gets its lead.
+     */
+    public static function startedByUs(Conversation $conversation): bool
+    {
+        if ($conversation->ad_captured_at !== null) {
+            return false;
+        }
+
+        $first = Message::query()
+            ->where('conversation_id', $conversation->id)
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->first(['direction', 'source']);
+
+        return $first !== null
+            && $first->direction === 'outbound'
+            && ! in_array($first->source, self::PROSPECTING_SOURCES, true);
+    }
+
+    /**
      * @return int|null  The lead the conversation ends up linked to (created or existing).
      */
     public function handle(Conversation $conversation): ?int
@@ -51,6 +82,10 @@ class AutoLead
 
         if ($conversation->lead_id !== null || ! self::applies($conversation)) {
             return $conversation->lead_id;
+        }
+
+        if (self::startedByUs($conversation)) {
+            return null;
         }
 
         try {
