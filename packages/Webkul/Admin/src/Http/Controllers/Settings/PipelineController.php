@@ -10,6 +10,7 @@ use Webkul\Admin\DataGrids\Settings\PipelineDataGrid;
 use Webkul\Admin\Http\Controllers\Controller;
 use Webkul\Admin\Http\Requests\PipelineForm;
 use Webkul\Lead\Models\Pipeline;
+use Webkul\Lead\Services\PipelineSwitches;
 use Webkul\Lead\Repositories\PipelineRepository;
 
 class PipelineController extends Controller
@@ -58,6 +59,8 @@ class PipelineController extends Controller
         Event::dispatch('settings.pipeline.create.before');
 
         $pipeline = $this->pipelineRepository->create($request->all());
+
+        $this->saveSwitches($pipeline->id);
 
         Event::dispatch('settings.pipeline.create.after', $pipeline);
 
@@ -110,6 +113,8 @@ class PipelineController extends Controller
 
         $pipeline = $this->pipelineRepository->update($request->all(), $id);
 
+        $this->saveSwitches($pipeline->id);
+
         Event::dispatch('settings.pipeline.update.after', $pipeline);
 
         session()->flash('success', trans('admin::app.settings.pipelines.index.update-success'));
@@ -142,6 +147,8 @@ class PipelineController extends Controller
 
             $this->pipelineRepository->delete($id);
 
+            PipelineSwitches::forget((int) $id);
+
             Event::dispatch('settings.pipeline.delete.after', $id);
 
             return response()->json([
@@ -156,6 +163,19 @@ class PipelineController extends Controller
         return response()->json([
             'message' => trans('admin::app.settings.pipelines.index.delete-failed'),
         ], 400);
+    }
+
+    /**
+     * The per-pipeline switches of the form ("Avisar a equipe de novas mensagens"). A switch
+     * left out of the request (old API clients) keeps what was there, or the default by type.
+     */
+    private function saveSwitches(int $pipelineId): void
+    {
+        foreach (PipelineSwitches::SWITCHES as $switch) {
+            if (request()->has($switch)) {
+                PipelineSwitches::set($pipelineId, $switch, request()->boolean($switch));
+            }
+        }
     }
 
     /**

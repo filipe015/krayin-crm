@@ -4,6 +4,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Webkul\Lead\Services\PipelineSwitches;
 use Webkul\WhatsApp\Models\Conversation;
 use Webkul\WhatsApp\Support\AgentNotifier;
 
@@ -176,6 +177,56 @@ it('notifies new messages of a conversation with a lead, once per cooldown', fun
     zznWebhook(zznMessage($phone, '3EBNMSG4', ['text' => 'Ainda aí?']))->assertOk();
 
     expect(zznSent())->toHaveCount(2);
+});
+
+it('does not notify messages of a lead in a post-sale pipeline, and notifies again back in sales', function () {
+    zznOn('new_message', '11988887777');
+    config(['whatsapp.notify.cooldown_minutes' => 0]);
+    $phone = zznPhone();
+
+    zznWebhook(zznMessage($phone, '3EBNPOS1'))->assertOk();
+    $conversation = Conversation::query()->where('contact_phone', $phone)->first();
+    $salesPipeline = (int) DB::table('leads')->where('id', $conversation->lead_id)->value('lead_pipeline_id');
+
+    $postSale = DB::table('lead_pipelines')->insertGetId(['name' => 'ZZ Pacientes '.uniqid(), 'type' => 'post_sale', 'counts_in_reports' => 0, 'rotten_days' => 30, 'is_default' => 0, 'created_at' => now(), 'updated_at' => now()]);
+    $stage = DB::table('lead_pipeline_stages')->insertGetId(['name' => 'Início', 'code' => 'new', 'probability' => 100, 'sort_order' => 1, 'lead_pipeline_id' => $postSale]);
+    DB::table('leads')->where('id', $conversation->lead_id)->update(['lead_pipeline_id' => $postSale, 'lead_pipeline_stage_id' => $stage]);
+
+    zznWebhook(zznMessage($phone, '3EBNPOS2', ['text' => 'Oi, Karol!']))->assertOk();
+    expect(zznSent())->toBe([]);
+
+    // Back in the sales pipeline, the next message notifies as before.
+    $salesStage = (int) DB::table('lead_pipeline_stages')->where('lead_pipeline_id', $salesPipeline)->orderBy('sort_order')->value('id');
+    DB::table('leads')->where('id', $conversation->lead_id)->update(['lead_pipeline_id' => $salesPipeline, 'lead_pipeline_stage_id' => $salesStage]);
+
+    zznWebhook(zznMessage($phone, '3EBNPOS3', ['text' => 'Quero remarcar']))->assertOk();
+    expect(zznSent())->toHaveCount(1);
+});
+
+it('follows the switch of the pipeline: a post-sale pipeline can notify, a commercial one can stay quiet', function () {
+    zznOn('new_message', '11988887777');
+    config(['whatsapp.notify.cooldown_minutes' => 0]);
+    $phone = zznPhone();
+
+    zznWebhook(zznMessage($phone, '3EBNSW1'))->assertOk();
+    $conversation = Conversation::query()->where('contact_phone', $phone)->first();
+    $salesPipeline = (int) DB::table('leads')->where('id', $conversation->lead_id)->value('lead_pipeline_id');
+
+    $postSale = DB::table('lead_pipelines')->insertGetId(['name' => 'ZZ Pós-viagem '.uniqid(), 'type' => 'post_sale', 'counts_in_reports' => 0, 'rotten_days' => 30, 'is_default' => 0, 'created_at' => now(), 'updated_at' => now()]);
+    $stage = DB::table('lead_pipeline_stages')->insertGetId(['name' => 'Viajando', 'code' => 'new', 'probability' => 100, 'sort_order' => 1, 'lead_pipeline_id' => $postSale]);
+    DB::table('leads')->where('id', $conversation->lead_id)->update(['lead_pipeline_id' => $postSale, 'lead_pipeline_stage_id' => $stage]);
+
+    PipelineSwitches::set($postSale, PipelineSwitches::NOTIFY_NEW_MESSAGES, true);
+    zznWebhook(zznMessage($phone, '3EBNSW2', ['text' => 'Perdi o voo']))->assertOk();
+    expect(zznSent())->toHaveCount(1);
+
+    // Back in sales, but that pipeline was switched off.
+    $salesStage = (int) DB::table('lead_pipeline_stages')->where('lead_pipeline_id', $salesPipeline)->orderBy('sort_order')->value('id');
+    DB::table('leads')->where('id', $conversation->lead_id)->update(['lead_pipeline_id' => $salesPipeline, 'lead_pipeline_stage_id' => $salesStage]);
+    PipelineSwitches::set($salesPipeline, PipelineSwitches::NOTIFY_NEW_MESSAGES, false);
+
+    zznWebhook(zznMessage($phone, '3EBNSW3', ['text' => 'Oi']))->assertOk();
+    expect(zznSent())->toHaveCount(1);
 });
 
 it('does not send both notices for the message that created the lead', function () {

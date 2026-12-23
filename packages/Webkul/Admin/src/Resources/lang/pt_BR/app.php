@@ -1245,6 +1245,8 @@ return [
                 'counts-yes' => 'Sim',
                 'counts-no' => 'Não',
                 'counts-in-reports-hint' => 'Quando "Não", os valores e os negócios deste funil não entram no faturamento, ticket médio, metas nem anúncios. Funis de pós-venda costumam ficar em "Não".',
+                'notify-new-messages' => 'Avisar a equipe de novas mensagens',
+                'notify-new-messages-hint' => 'Quando "Sim", uma mensagem nova de um lead deste funil gera o aviso no WhatsApp da equipe (se o aviso de nova mensagem estiver ligado no CRM). Funis de pós-venda e de clientes já atendidos costumam ficar em "Não".',
                 'general' => 'Geral',
                 'probability' => 'Probabilidade (%)',
                 'new-stage' => 'Novo',

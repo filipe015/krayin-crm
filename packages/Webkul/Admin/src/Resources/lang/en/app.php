@@ -1246,6 +1246,8 @@ return [
                 'counts-yes' => 'Yes',
                 'counts-no' => 'No',
                 'counts-in-reports-hint' => 'When "No", the values and deals of this pipeline are left out of revenue, average ticket, goals and ads. Post-sale pipelines are usually "No".',
+                'notify-new-messages' => 'Notify the team of new messages',
+                'notify-new-messages-hint' => 'When "Yes", a new message from a lead in this pipeline sends the WhatsApp notice to the team (if the new message notice is on in the CRM). Post-sale pipelines usually stay at "No".',
                 'general' => 'General',
                 'probability' => 'Probability(%)',
                 'new-stage' => 'New',

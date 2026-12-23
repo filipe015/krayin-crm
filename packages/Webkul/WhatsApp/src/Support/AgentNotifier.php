@@ -3,8 +3,10 @@
 namespace Webkul\WhatsApp\Support;
 
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Webkul\Lead\Services\PipelineSwitches;
 use Webkul\WhatsApp\Jobs\SendAgentNotification;
 use Webkul\WhatsApp\Models\Conversation;
 use Webkul\WhatsApp\Models\Message;
@@ -136,7 +138,7 @@ class AgentNotifier
 
     private function messageNotice(Conversation $conversation, Message $message): void
     {
-        if (! self::wants('new_message') || $message->direction !== 'inbound') {
+        if (! self::wants('new_message') || $message->direction !== 'inbound' || ! self::notifiesPipeline($conversation)) {
             return;
         }
 
@@ -159,6 +161,22 @@ class AgentNotifier
             self::excerpt($message),
             self::url($conversation),
         ));
+    }
+
+    /**
+     * The "new message" notice follows the switch of the lead's pipeline ("Avisar a equipe de
+     * novas mensagens"): on by default for commercial pipelines, off for post-sale and other.
+     * A conversation whose lead or pipeline cannot be found notifies, as before.
+     */
+    public static function notifiesPipeline(Conversation $conversation): bool
+    {
+        if ($conversation->lead_id === null) {
+            return true;
+        }
+
+        $pipelineId = DB::table('leads')->where('id', $conversation->lead_id)->value('lead_pipeline_id');
+
+        return $pipelineId === null || PipelineSwitches::get((int) $pipelineId, PipelineSwitches::NOTIFY_NEW_MESSAGES);
     }
 
     public static function excerpt(Message $message): string
