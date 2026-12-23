@@ -159,6 +159,25 @@
                     </p>
                 </div>
 
+                <div class="grid max-w-xl gap-1.5">
+                    <label for="notify_new_messages" class="text-xs font-medium text-gray-800 dark:text-white">
+                        @lang('admin::app.settings.pipelines.create.notify-new-messages')
+                    </label>
+
+                    <select
+                        name="notify_new_messages"
+                        id="notify_new_messages"
+                        class="custom-select w-56 rounded-md border bg-white px-3 py-2.5 text-sm text-gray-600 transition-all hover:border-gray-400 focus:border-gray-400 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"
+                    >
+                        <option value="1" @selected((string) (old('notify_new_messages') ?? (int) \Webkul\Lead\Services\PipelineSwitches::get($pipeline->id, 'notify_new_messages')) === '1')>@lang('admin::app.settings.pipelines.create.counts-yes')</option>
+                        <option value="0" @selected((string) (old('notify_new_messages') ?? (int) \Webkul\Lead\Services\PipelineSwitches::get($pipeline->id, 'notify_new_messages')) === '0')>@lang('admin::app.settings.pipelines.create.counts-no')</option>
+                    </select>
+
+                    <p class="text-xs text-gray-500 dark:text-gray-400">
+                        @lang('admin::app.settings.pipelines.create.notify-new-messages-hint')
+                    </p>
+                </div>
+
                 {!! view_render_event('admin.settings.pipelines.edit.form.type.after') !!}
             </div>
         </div>
