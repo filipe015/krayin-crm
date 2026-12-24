@@ -21,7 +21,7 @@ class OrganizationDataGrid extends DataGrid
      */
     public function prepareQueryBuilder(): Builder
     {
-        return DB::table('organizations')
+        $queryBuilder = DB::table('organizations')
             ->addSelect(
                 'organizations.id',
                 'organizations.name',
@@ -29,13 +29,17 @@ class OrganizationDataGrid extends DataGrid
                 'organizations.created_at'
             );
 
-        if ($userIds = bouncer()->getAuthorizedUserIds()) {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
             $queryBuilder->whereIn('organizations.user_id', $userIds);
         }
 
         $this->addFilter('id', 'organizations.id');
 
         $this->addFilter('organization', 'organizations.name');
+
+        return $queryBuilder;
     }
 
     /**

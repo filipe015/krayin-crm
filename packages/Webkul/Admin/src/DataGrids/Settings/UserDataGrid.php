@@ -26,7 +26,9 @@ class UserDataGrid extends DataGrid
             )
             ->leftJoin('user_groups', 'id', '=', 'user_groups.user_id');
 
-        if ($userIds = bouncer()->getAuthorizedUserIds()) {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
             $queryBuilder->whereIn('id', $userIds);
         }
 

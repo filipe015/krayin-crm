@@ -91,15 +91,25 @@ class LeadCustomFieldFilters
             return [];
         }
 
-        return DB::table('attribute_values')
-            ->where('entity_type', 'leads')
-            ->where('attribute_id', $attribute->id)
-            ->whereNotNull('text_value')
-            ->where('text_value', '!=', '')
-            ->groupBy('text_value')
+        $query = DB::table('attribute_values')
+            ->join('leads', 'attribute_values.entity_id', '=', 'leads.id')
+            ->where('attribute_values.entity_type', 'leads')
+            ->where('attribute_values.attribute_id', $attribute->id)
+            ->whereNotNull('attribute_values.text_value')
+            ->where('attribute_values.text_value', '!=', '');
+
+        // Only values of deals this user may see (individual/group view).
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
+            $query->whereIn('leads.user_id', $userIds);
+        }
+
+        return $query
+            ->groupBy('attribute_values.text_value')
             ->orderByRaw('count(*) desc')
-            ->orderBy('text_value')
-            ->selectRaw('text_value, count(*) as total')
+            ->orderBy('attribute_values.text_value')
+            ->selectRaw(DB::getTablePrefix().'attribute_values.text_value as text_value, count(*) as total')
             ->get()
             ->map(fn ($row) => ['value' => $row->text_value, 'label' => $row->text_value.' ('.$row->total.')'])
             ->all();

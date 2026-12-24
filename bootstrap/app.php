@@ -15,10 +15,19 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
-        // Who may tell us the client's address and scheme (X-Forwarded-*): "*" trusts any sender, which lets a client
-        // pick its own address. Set TRUSTED_PROXIES (comma separated addresses or ranges of the proxy, e.g.
-        // "172.16.0.0/12,10.0.0.0/8") once the proxy in front of the app is known.
-        $middleware->trustProxies(at: env('TRUSTED_PROXIES') ? array_map('trim', explode(',', env('TRUSTED_PROXIES'))) : '*');
+        // Who may tell us the client's address, host and scheme (X-Forwarded-*). Only the proxies listed in
+        // TRUSTED_PROXIES (comma separated addresses or ranges, e.g. "172.16.0.0/12,10.0.0.0/8") are believed;
+        // without it no proxy is, so a client cannot forge the host used in absolute links (password reset e-mail).
+        if (filled(env('TRUSTED_PROXIES'))) {
+            $middleware->trustProxies(at: array_values(array_filter(array_map('trim', explode(',', (string) env('TRUSTED_PROXIES'))))));
+        }
+
+        // Outside local / tests, only the host of APP_URL is accepted in the Host header (exactly, no subdomains).
+        $middleware->trustHosts(at: function () {
+            $host = parse_url((string) config('app.url'), PHP_URL_HOST);
+
+            return $host ? ['^'.preg_quote($host).'$'] : [];
+        }, subdomains: false);
 
         $middleware->append(CanInstall::class);
 

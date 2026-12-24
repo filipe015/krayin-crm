@@ -37,14 +37,16 @@
                         />
                     @endif
 
+                    <!-- v-pre: admin-provided text must not be compiled as a Vue template (CSTI). -->
                     <h1
+                        v-pre
                         class="text-2xl font-bold"
                         style="color: {{ $webForm->form_title_color }} !important;"
                     >
                         {{ $webForm->title }}
                     </h1>
 
-                    <p class="mt-2 text-base text-gray-600">{{ $webForm->description }}</p>
+                    <p v-pre class="mt-2 text-base text-gray-600">{{ $webForm->description }}</p>
 
                     <div
                         class="box-shadow flex min-w-[300px] flex-col rounded-lg border border-gray-300 bg-white p-4 dark:bg-gray-900"
