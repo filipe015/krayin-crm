@@ -7,6 +7,7 @@
         @include('whatsapp::campaigns.styles')
     @endPushOnce
 
+    <x-whatsapp::hub>
     <div class="cp">
         <h1>@lang('whatsapp::app.campaigns.title')</h1>
 
@@ -17,4 +18,5 @@
 
         <p class="cp-muted">@lang('whatsapp::app.campaigns.missing_hint')</p>
     </div>
+    </x-whatsapp::hub>
 </x-admin::layouts>

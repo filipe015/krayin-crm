@@ -38,6 +38,7 @@ class InboxController extends Controller
             'initial'  => $initial ? $this->conversationData($initial) : null,
             'sessions' => WahaSessions::scope(Session::query())->when(bouncer()->getAllowedSessionIds(), fn ($query, $ids) => $query->whereIn('id', $ids))->orderBy('name')->get(['id', 'name']),
             'funnelFilters' => $this->funnelFilters(),
+            'hub' => (bool) config('whatsapp.hub'),
             'cloudVoice' => \Webkul\WhatsApp\Support\VoiceTranscoder::available(),
             'urls'     => [
                 'conversations' => route('admin.whatsapp.inbox.conversations'),
@@ -57,6 +58,7 @@ class InboxController extends Controller
                 'leadSearch'    => route('admin.whatsapp.inbox.lead.search'),
                 'quickReplies'  => route('admin.whatsapp.quick-replies.list'),
                 'funnel'        => route('admin.whatsapp.inbox.funnel.show', ['id' => '__ID__']),
+                'origin'        => route('admin.whatsapp.inbox.origin', ['id' => '__ID__']),
                 'funnelStage'   => route('admin.whatsapp.inbox.funnel.stage', ['id' => '__ID__']),
                 'funnelTags'    => route('admin.whatsapp.inbox.funnel.tags.attach', ['id' => '__ID__']),
                 'funnelTagOff'  => route('admin.whatsapp.inbox.funnel.tags.detach', ['id' => '__ID__', 'tagId' => '__TAG__']),
@@ -74,6 +76,7 @@ class InboxController extends Controller
             'stage_id'   => ['nullable', 'string', 'regex:/^(none|\d+)$/'],
             'tag_id'     => ['nullable', 'integer'],
             'page'       => ['nullable', 'integer', 'min:1'],
+            'sort'       => ['nullable', 'in:recent,waiting'],
         ]);
 
         $userId = (int) auth()->guard('user')->id();
@@ -144,9 +147,13 @@ class InboxController extends Controller
             ->whereHas('messages', $unread)
             ->count();
 
+        // "waiting": the unread ones first, the oldest of them on top.
+        $waiting = ($filters['sort'] ?? 'recent') === 'waiting';
+
         $rows = $query
-            ->orderByRaw('coalesce(last_message_at, created_at) desc')
-            ->orderByDesc('id')
+            ->when($waiting, fn ($list) => $list->orderByRaw('case when unread_count > 0 then 0 else 1 end'))
+            ->orderByRaw('coalesce(last_message_at, created_at) '.($waiting ? 'asc' : 'desc'))
+            ->orderBy('id', $waiting ? 'asc' : 'desc')
             ->offset($offset)
             ->limit(self::LIST_SIZE + 1)
             ->get();
@@ -155,7 +162,27 @@ class InboxController extends Controller
             'data'     => $rows->take(self::LIST_SIZE)->map(fn (Conversation $conversation) => $this->conversationData($conversation))->values(),
             'has_more' => $rows->count() > self::LIST_SIZE,
             'unread_total' => $unreadTotal,
+            'tab_counts'   => config('whatsapp.hub') ? $this->tabCounts($userId) : null,
         ]);
+    }
+
+    /**
+     * How many conversations each tab holds, whatever the filters in use.
+     *
+     * @return array{queue: int, mine: int, all: int, closed: int}
+     */
+    private function tabCounts(int $userId): array
+    {
+        $row = Conversation::query()->visible()
+            ->whereNotNull('session_id')
+            ->toBase()
+            ->selectRaw("sum(status = 'open' and assigned_user_id is null) as queue")
+            ->selectRaw("sum(status = 'open' and assigned_user_id = ?) as mine", [$userId])
+            ->selectRaw("sum(status = 'open') as `all`")
+            ->selectRaw("sum(status = 'closed') as closed")
+            ->first();
+
+        return array_map('intval', (array) $row);
     }
 
     public function messages(Request $request, int $id): JsonResponse

@@ -3,6 +3,9 @@
 return [
     'webhook_secret' => env('WHATSAPP_WEBHOOK_SECRET'),
 
+    // WhatsApp area with its own side menu and the new Inbox layout. Off = the previous screens.
+    'hub' => env('WHATSAPP_HUB', false),
+
     // Show "typing…" to the customer while an operator writes in the Inbox.
     'send_typing' => env('WHATSAPP_SEND_TYPING', true),
 

@@ -3,6 +3,7 @@
         @lang('whatsapp::app.quick_replies.title')
     </x-slot>
 
+    <x-whatsapp::hub>
     <v-whatsapp-quick-replies
         :urls="{{ Illuminate\Support\Js::from($urls) }}"
         :labels="{{ Illuminate\Support\Js::from(trans('whatsapp::app.quick_replies')) }}"
@@ -11,6 +12,7 @@
             @lang('whatsapp::app.quick_replies.loading')
         </div>
     </v-whatsapp-quick-replies>
+    </x-whatsapp::hub>
 
     @pushOnce('scripts')
         <style>

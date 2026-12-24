@@ -3,6 +3,7 @@
         @lang('whatsapp::app.campaigns.title')
     </x-slot>
 
+    <x-whatsapp::hub>
     <v-whatsapp-campaign-editor
         :urls="{{ Illuminate\Support\Js::from($urls) }}"
         :labels="{{ Illuminate\Support\Js::from(trans('whatsapp::app.campaigns')) }}"
@@ -12,6 +13,7 @@
     >
         <div class="p-6 text-sm text-gray-500">@lang('whatsapp::app.campaigns.loading')</div>
     </v-whatsapp-campaign-editor>
+    </x-whatsapp::hub>
 
     @pushOnce('scripts')
         {{-- Here, not in the page body: the Vue app root drops <style> tags. --}}

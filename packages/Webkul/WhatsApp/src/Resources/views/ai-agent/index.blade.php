@@ -4,6 +4,7 @@
     </x-slot>
 
     {{-- Everything typed by people reaches the page only as JSON props, never as template text. --}}
+    <x-whatsapp::hub>
     <v-ai-agent
         :sessions="{{ Illuminate\Support\Js::from($sessions) }}"
         :initial="{{ Illuminate\Support\Js::from($state) }}"
@@ -15,6 +16,7 @@
     >
         <div class="p-6 text-sm text-gray-500">@lang('whatsapp::app.ai_agent.loading')</div>
     </v-ai-agent>
+    </x-whatsapp::hub>
 
     @pushOnce('scripts')
         <style>

@@ -10,6 +10,7 @@ use Webkul\Lead\Models\Lead;
 use Webkul\Lead\Repositories\LeadRepository;
 use Webkul\Tag\Models\Tag;
 use Webkul\WhatsApp\Models\Conversation;
+use Webkul\WhatsApp\Support\LeadOrigin;
 
 /**
  * Lets the operator see and move the lead of a conversation through the Krayin pipeline
@@ -24,6 +25,20 @@ class LeadFunnelController extends Controller
         $lead = $this->leadOf($id);
 
         return response()->json(['data' => $lead ? $this->payload($lead) : null]);
+    }
+
+    /**
+     * UTMs of the lead and, for a click-to-WhatsApp ad, the names of its campaign, ad set and ad.
+     */
+    public function origin(int $id): JsonResponse
+    {
+        $lead = $this->leadOf($id);
+        $conversation = Conversation::query()->visible()->findOrFail($id);
+
+        return response()->json(['data' => [
+            'utm' => (object) ($lead ? LeadOrigin::utm($lead) : []),
+            'ad'  => LeadOrigin::ad($conversation->ad_source_id),
+        ]]);
     }
 
     public function stage(Request $request, int $id): JsonResponse

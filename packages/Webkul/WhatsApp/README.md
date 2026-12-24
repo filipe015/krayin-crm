@@ -208,6 +208,17 @@ Com a lista preenchida:
 
 Sem migração. Depois de mudar a variável, faça o deploy (ou `php artisan config:clear` se usar cache de configuração).
 
+## Central do WhatsApp (menu próprio)
+
+`WHATSAPP_HUB=true` no ambiente (precisa implantar) liga a área com menu lateral próprio (Conversas, Respostas rápidas,
+Modelos, Campanhas, Automações, Agente de IA e Conexões, conforme as permissões de cada pessoa) e o visual novo da Inbox:
+contador em cada aba, nome do número em cada conversa, ordenação "Esperando há mais tempo", painel do contato que abre e
+fecha e o bloco **Origem do lead**. Vazio ou `false`, as telas ficam como antes. Não há migration.
+
+**Origem do lead** mostra `utm_source`, `utm_medium`, `utm_campaign`, `utm_content` e `utm_term`, lidos dos campos do lead
+(achados pelo código ou nome) ou das linhas "UTM source: ..." da descrição. Quem veio de anúncio que abre direto o WhatsApp
+não traz UTM: o painel usa o ID do anúncio para achar campanha, conjunto e anúncio nos dados sincronizados do Meta Ads.
+
 ## Origem: anúncio (click-to-WhatsApp) e lead automático
 
 Quando a primeira mensagem de um contato vem de um anúncio do Meta que abre o WhatsApp, a conversa guarda a origem

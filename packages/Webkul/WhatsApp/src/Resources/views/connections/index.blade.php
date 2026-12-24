@@ -3,6 +3,7 @@
         @lang('whatsapp::app.connections.title')
     </x-slot>
 
+    <x-whatsapp::hub>
     <v-whatsapp-connections
         :urls="{{ Illuminate\Support\Js::from($urls) }}"
         :labels="{{ Illuminate\Support\Js::from(trans('whatsapp::app.connections')) }}"
@@ -14,6 +15,7 @@
             @lang('whatsapp::app.connections.loading')
         </div>
     </v-whatsapp-connections>
+    </x-whatsapp::hub>
 
     @pushOnce('scripts')
         <style>
