@@ -3,7 +3,7 @@
         @lang('whatsapp::app.inbox.title')
     </x-slot>
 
-    @if (bouncer()->hasPermission('whatsapp.connections') || bouncer()->hasPermission('whatsapp.quick-replies') || bouncer()->hasPermission('whatsapp.templates') || bouncer()->hasPermission('whatsapp.campaigns'))
+    @if (! $hub && (bouncer()->hasPermission('whatsapp.connections') || bouncer()->hasPermission('whatsapp.quick-replies') || bouncer()->hasPermission('whatsapp.templates') || bouncer()->hasPermission('whatsapp.campaigns')))
         <div class="mb-2 flex justify-end gap-4 text-sm">
             @if (bouncer()->hasPermission('whatsapp.campaigns'))
                 <a href="{{ route('admin.whatsapp.campaigns.index') }}" class="text-brandColor hover:underline">
@@ -31,18 +31,21 @@
         </div>
     @endif
 
+    <x-whatsapp::hub>
     <v-whatsapp-inbox
         :urls="{{ Illuminate\Support\Js::from($urls) }}"
         :labels="{{ Illuminate\Support\Js::from(trans('whatsapp::app.inbox')) }}"
         :sessions="{{ Illuminate\Support\Js::from($sessions) }}"
         :funnel-filters="{{ Illuminate\Support\Js::from($funnelFilters) }}"
         :initial="{{ Illuminate\Support\Js::from($initial) }}"
+        :hub="{{ $hub ? 'true' : 'false' }}"
         :cloud-voice="{{ $cloudVoice ? 'true' : 'false' }}"
     >
         <div class="p-6 text-sm text-gray-500">
             @lang('whatsapp::app.inbox.loading')
         </div>
     </v-whatsapp-inbox>
+    </x-whatsapp::hub>
 
     @pushOnce('scripts')
         <style>
@@ -147,10 +150,36 @@
             .wa-block{display:flex;flex-direction:column;gap:6px}
             .wa-result{padding:6px 8px;border:1px solid var(--wa-border);border-radius:6px;background:transparent;text-align:left;font-size:13px}
             .wa-result:hover{background:var(--wa-soft)}
+            /* WHATSAPP_HUB: the new look. */
+            .wa-inbox.is-hub{--wa-accent:#0a6aa3;--wa-tint:#eaf5fc;--wa-chat:#f6f7f9;--wa-in:#fff;--wa-muted:#4b5563;height:calc(100vh - 100px)}
+            .dark .wa-inbox.is-hub{--wa-accent:#38a3dc;--wa-tint:#0c2f44;--wa-chat:#0b1120;--wa-in:#1f2937;--wa-muted:#9ca3af}
+            .is-hub .wa-head{gap:10px;padding-bottom:0}
+            .is-hub .wa-tabs{order:9;justify-content:space-between}
+            .is-hub .wa-tab{flex:none;min-height:40px;padding:0 2px;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--wa-muted);font-size:13px;font-weight:600}
+            .is-hub .wa-tab.is-active{border-bottom-color:var(--wa-accent);background:transparent;color:var(--wa-accent)}
+            .is-hub .wa-item.is-active{background:var(--wa-tint);box-shadow:none}
+            .is-hub .wa-avatar{background:var(--wa-tint);color:var(--wa-accent)}
+            .is-hub .wa-badge{background:#15803d}
+            .is-hub .wa-messages{background:var(--wa-chat)}
+            .is-hub .wa-bubble{border:1px solid var(--wa-border)}
+            .is-hub .is-out .wa-bubble{border-color:transparent}
+            .is-hub .wa-composer{background:var(--wa-bg)}
+            .is-hub .wa-btn{min-height:34px}
+            .is-hub .wa-icon-btn{border-color:transparent;color:var(--wa-muted)}
+            .is-hub .wa-btn.is-primary{background:#0a6aa3;border-color:#0a6aa3}
+            .is-hub .wa-label{color:var(--wa-fg);font-size:13px;font-weight:600;letter-spacing:0;text-transform:none}
+            .is-hub .wa-panel{gap:0}
+            .is-hub .wa-panel .wa-block{padding:14px 0;border-top:1px solid var(--wa-border)}
+            .is-hub .wa-panel .wa-block:first-of-type{padding-top:4px;border-top:0}
+            .wa-origin{display:flex;flex-direction:column;gap:6px;margin:0}
+            .wa-origin dt{color:var(--wa-muted);font-size:12px}
+            .wa-origin dd{margin:0;overflow-wrap:anywhere}
+            @media (min-width:1280px){.wa-inbox.is-hub .wa-panel:not(.is-open){display:none}.is-hub .wa-details{display:inline-block!important}}
+            @media (max-width:1023px){.wa-inbox.is-hub{height:calc(100vh - 160px)}}
         </style>
 
         <script type="text/x-template" id="v-whatsapp-inbox-template">
-            <div class="wa-inbox" :data-selected="selectedId ? 'true' : 'false'">
+            <div class="wa-inbox" :class="{ 'is-hub': hub }" :data-selected="selectedId ? 'true' : 'false'">
                 <aside class="wa-col wa-list">
                     <div class="wa-head">
                         <div class="wa-tabs">
@@ -162,7 +191,7 @@
                                 :class="{ 'is-active': tab === name }"
                                 @click="tab = name"
                             >
-                                @{{ labels.tabs[name] }}
+                                @{{ labels.tabs[name] }} <span v-if="tabCounts" style="font-weight:500">@{{ tabCounts[name] }}</span>
                             </button>
                         </div>
 
@@ -179,6 +208,11 @@
                                 <option v-for="session in sessions" :key="session.id" :value="session.id">@{{ session.name }}</option>
                             </select>
                         </div>
+
+                        <select v-if="hub" v-model="sort" :title="labels.sort" :aria-label="labels.sort">
+                            <option value="recent">@{{ labels.sort_recent }}</option>
+                            <option value="waiting">@{{ labels.sort_waiting }}</option>
+                        </select>
 
                         <div v-if="funnelFilters.stages.length || funnelFilters.tags.length" class="wa-row">
                             <select v-model="stageFilter" :title="labels.filter_stage">
@@ -222,7 +256,8 @@
                                         <span v-if="conversation.unread" class="wa-badge">@{{ conversation.unread }}</span>
                                     </span>
 
-                                    <span v-if="! conversation.lead" class="wa-tag">@{{ labels.no_lead }}</span>
+                                    <span v-if="hub" class="wa-ellipsis wa-muted">@{{ [sessionName(conversation), conversation.lead ? conversation.lead.stage : labels.no_lead].filter(Boolean).join(' · ') }}</span>
+                                    <span v-else-if="! conversation.lead" class="wa-tag">@{{ labels.no_lead }}</span>
                                     <span v-else-if="conversation.lead.stage" class="wa-stage">@{{ conversation.lead.stage }}</span>
                                 </span>
                             </button>
@@ -249,7 +284,7 @@
 
                             <a v-if="current.lead" :href="current.lead.url" class="wa-btn">@{{ labels.open_lead }}</a>
 
-                            <button type="button" class="wa-btn wa-details" @click="panelOpen = ! panelOpen">@{{ labels.details }}</button>
+                            <button type="button" class="wa-btn wa-details" :aria-pressed="panelOpen" @click="togglePanel">@{{ hub ? labels.contact_panel : labels.details }}</button>
                         </div>
 
                         <div class="wa-messages" ref="thread">
@@ -368,9 +403,9 @@
                                     @change="pickFile"
                                 >
 
-                                <button type="button" class="wa-btn wa-icon-btn" :title="labels.attach" :disabled="sessionOffline || sending" @click="$refs.file.click()">&#128206;</button>
+                                <button type="button" class="wa-btn wa-icon-btn" :title="labels.attach" :disabled="sessionOffline || sending" @click="$refs.file.click()"><svg v-if="hub" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11l-8.500 8.500a5 5 0 01-7-7L13 4a3.400 3.400 0 015 5l-8.500 8.500a1.700 1.700 0 01-2.500-2.500L14.500 7.500"></path></svg><template v-else>&#128206;</template></button>
 
-                                <button type="button" class="wa-btn wa-icon-btn" :title="labels.quick_reply" :disabled="sessionOffline" @click="openQuickReplies">&#9889;</button>
+                                <button type="button" class="wa-btn wa-icon-btn" :title="labels.quick_reply" :disabled="sessionOffline" @click="openQuickReplies"><svg v-if="hub" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L5 14h6l-1 8 9-13h-6z"></path></svg><template v-else>&#9889;</template></button>
 
                                 <div class="wa-compose-wrap">
                                     <div v-if="quickMatches.length" class="wa-qr-pop">
@@ -406,7 +441,7 @@
                                     :title="labels.record_voice"
                                     :disabled="sessionOffline || sending"
                                     @click="startRecording"
-                                >&#127897;</button>
+                                ><svg v-if="hub" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM5 11a7 7 0 0014 0M12 18v3"></path></svg><template v-else>&#127897;</template></button>
                                 <div v-if="draft.trim() || attachment" style="position:relative;display:flex">
                                     <div v-if="scheduleOpen" class="wa-schedule-pop">
                                         <strong>@{{ labels.schedule_title }}</strong>
@@ -421,7 +456,7 @@
                                         <button type="button" class="wa-btn is-primary" :disabled="! scheduleAt || sending" @click="confirmSchedule">@{{ labels.schedule_confirm }}</button>
                                     </div>
 
-                                    <button type="button" class="wa-btn wa-icon-btn" :title="labels.schedule" :disabled="sessionOffline || sending" @click="toggleSchedule">&#128338;</button>
+                                    <button type="button" class="wa-btn wa-icon-btn" :title="labels.schedule" :disabled="sessionOffline || sending" @click="toggleSchedule"><svg v-if="hub" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2"></path></svg><template v-else>&#128338;</template></button>
                                 </div>
 
                                 <button v-if="draft.trim() || attachment" type="submit" class="wa-btn is-primary" :disabled="! canSend">@{{ labels.send }}</button>
@@ -574,7 +609,18 @@
                         </template>
                     </div>
 
-                    <div v-if="current.ad" class="wa-block">
+                    <div v-if="hub && (originRows.length || current.ad)" class="wa-block">
+                        <span class="wa-label">@{{ labels.lead_origin }}</span>
+                        <span class="wa-muted">@{{ current.ad ? labels.origin_ad : labels.origin_page }}</span>
+
+                        <dl class="wa-origin">
+                            <div v-for="row in originRows" :key="row.label"><dt>@{{ row.label }}</dt><dd>@{{ row.value }}</dd></div>
+                        </dl>
+
+                        <a v-if="current.ad && current.ad.url" :href="current.ad.url" target="_blank" rel="noopener noreferrer" style="color:var(--wa-accent)">@{{ labels.ad_open }}</a>
+                    </div>
+
+                    <div v-if="! hub && current.ad" class="wa-block">
                         <span class="wa-label">@{{ labels.ad_origin }}</span>
                         <strong v-if="current.ad.title" style="display:block">@{{ current.ad.title }}</strong>
                         <span v-if="current.ad.body" class="wa-muted" style="display:block;white-space:pre-line">@{{ current.ad.body }}</span>
@@ -677,6 +723,7 @@
                     funnelFilters: { type: Object, default: () => ({ stages: [], tags: [] }) },
                     initial: { type: Object, default: null },
                     cloudVoice: { type: Boolean, default: false },
+                    hub: { type: Boolean, default: false },
                 },
 
                 data() {
@@ -688,6 +735,9 @@
                         sessionId: '',
                         stageFilter: '',
                         tagFilter: '',
+                        sort: 'recent',
+                        tabCounts: null,
+                        origin: null,
 
                         conversations: [],
                         hasMore: false,
@@ -755,6 +805,25 @@
 
                     leadFormStages() {
                         return this.leadForm?.pipelines.find(pipeline => pipeline.id === this.leadForm.pipeline_id)?.stages ?? [];
+                    },
+
+                    // UTMs of the lead, then what is known of the ad that opened the chat.
+                    originRows() {
+                        const rows = Object.entries(this.origin?.utm || {}).map(([label, value]) => ({ label, value }));
+                        const ad = this.current?.ad;
+
+                        if (ad) {
+                            const names = this.origin?.ad || {};
+
+                            rows.push(
+                                { label: this.labels.origin_campaign, value: names.campaign },
+                                { label: this.labels.origin_adset, value: names.adset },
+                                { label: this.labels.origin_ad_name, value: names.ad || ad.title },
+                                { label: this.labels.ad_id, value: ad.source_id },
+                            );
+                        }
+
+                        return rows.filter(row => row.value);
                     },
 
                     currentUserId() {
@@ -841,16 +910,17 @@
                     sessionId() { this.loadConversations(); },
                     stageFilter() { this.loadConversations(); },
                     tagFilter() { this.loadConversations(); },
+                    sort() { this.loadConversations(); },
 
                     'current.lead.id': {
-                        handler() { this.funnel = null; this.loadFunnel(); },
+                        handler() { this.funnel = null; this.loadFunnel(); this.loadOrigin(); },
                         immediate: false,
                     },
 
                     selectedId() {
                         this.stopTyping();
                         this.funnel = null;
-                        this.$nextTick(() => this.loadFunnel());
+                        this.$nextTick(() => { this.loadFunnel(); this.loadOrigin(); });
                     },
 
                     draft() {
@@ -914,6 +984,51 @@
                 },
 
                 methods: {
+                    isWide() {
+                        return window.matchMedia('(min-width:1280px)').matches;
+                    },
+
+                    // On a wide screen the contact panel stays as the user left it (per browser).
+                    panelPreferred() {
+                        try {
+                            return localStorage.getItem('krayin.inbox.panel') !== 'closed';
+                        } catch (error) {
+                            return true;
+                        }
+                    },
+
+                    togglePanel() {
+                        this.panelOpen = ! this.panelOpen;
+
+                        if (this.hub && this.isWide()) {
+                            try {
+                                localStorage.setItem('krayin.inbox.panel', this.panelOpen ? 'open' : 'closed');
+                            } catch (error) {}
+                        }
+                    },
+
+                    sessionName(conversation) {
+                        return this.sessions.find(session => session.id === conversation.session_id)?.name;
+                    },
+
+                    async loadOrigin() {
+                        const id = this.selectedId;
+
+                        this.origin = null;
+
+                        if (! this.hub || ! id) {
+                            return;
+                        }
+
+                        try {
+                            const { data } = await this.$axios.get(this.url('origin', id));
+
+                            if (id === this.selectedId) {
+                                this.origin = data.data;
+                            }
+                        } catch (error) {}
+                    },
+
                     url(name, id) {
                         return this.urls[name].replace('__ID__', id);
                     },
@@ -926,6 +1041,7 @@
                             session_id: this.sessionId || undefined,
                             stage_id: this.stageFilter || undefined,
                             tag_id: this.tagFilter || undefined,
+                            sort: this.sort === 'recent' ? undefined : this.sort,
                             page,
                         };
                     },
@@ -951,6 +1067,15 @@
                                 document.title = (data.unread_total > 0 ? '(' + data.unread_total + ') ' : '') + this.baseTitle;
                             }
 
+                            this.tabCounts = data.tab_counts || null;
+
+                            const unreadBadge = document.querySelector('[data-wa-unread]');
+
+                            if (unreadBadge) {
+                                unreadBadge.textContent = data.unread_total;
+                                unreadBadge.hidden = ! data.unread_total;
+                            }
+
                             if (more) {
                                 this.conversations = [...this.conversations, ...data.data];
                                 this.page = page;
@@ -958,9 +1083,11 @@
                             } else {
                                 // On a refresh, keep the older pages the user has already scrolled through.
                                 const oldest = data.data.length ? data.data[data.data.length - 1].sort_at : null;
-                                const tail = poll && data.has_more && oldest
-                                    ? this.conversations.filter(conversation => conversation.sort_at < oldest)
-                                    : [];
+                                const fresh = new Set(data.data.map(conversation => conversation.id));
+                                const older = conversation => this.sort === 'waiting'
+                                    ? this.page > 1 && ! fresh.has(conversation.id)
+                                    : conversation.sort_at < oldest;
+                                const tail = poll && data.has_more && oldest ? this.conversations.filter(older) : [];
 
                                 this.conversations = [...data.data, ...tail];
                                 this.hasMore = tail.length ? this.hasMore : data.has_more;
@@ -1001,7 +1128,7 @@
                         this.reschedulingId = null;
                         this.selectedId = conversation.id;
                         this.selectedConversation = conversation;
-                        this.panelOpen = false;
+                        this.panelOpen = this.hub && this.isWide() && this.panelPreferred();
                         this.messages = [];
                         this.hasMoreMessages = false;
                         this.linkOpen = false;

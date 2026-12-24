@@ -3,6 +3,7 @@
         @lang('whatsapp::app.templates.title')
     </x-slot>
 
+    <x-whatsapp::hub>
     <v-whatsapp-templates
         :urls="{{ Illuminate\Support\Js::from($urls) }}"
         :labels="{{ Illuminate\Support\Js::from(trans('whatsapp::app.templates')) }}"
@@ -15,6 +16,7 @@
             @lang('whatsapp::app.templates.loading')
         </div>
     </v-whatsapp-templates>
+    </x-whatsapp::hub>
 
     @pushOnce('scripts')
         <style>

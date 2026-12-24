@@ -3,6 +3,7 @@
         @lang('automations::app.ui.title')
     </x-slot>
 
+    <x-whatsapp::hub>
     <v-automations
         :urls="{{ Illuminate\Support\Js::from($urls) }}"
         :labels="{{ Illuminate\Support\Js::from(trans('automations::app')) }}"
@@ -15,6 +16,7 @@
     >
         <div class="p-6 text-sm text-gray-500">...</div>
     </v-automations>
+    </x-whatsapp::hub>
 
     @pushOnce('scripts')
         <style>

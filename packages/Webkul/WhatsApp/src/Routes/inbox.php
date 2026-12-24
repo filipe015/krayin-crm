@@ -49,6 +49,7 @@ Route::put('quick-replies/{id}', [QuickReplyController::class, 'update'])->name(
 Route::delete('quick-replies/{id}', [QuickReplyController::class, 'destroy'])->name('admin.whatsapp.quick-replies.delete');
 
 Route::get('conversations/{id}/funnel', [LeadFunnelController::class, 'show'])->name('admin.whatsapp.inbox.funnel.show');
+Route::get('conversations/{id}/origin', [LeadFunnelController::class, 'origin'])->name('admin.whatsapp.inbox.origin');
 Route::post('conversations/{id}/funnel/stage', [LeadFunnelController::class, 'stage'])->name('admin.whatsapp.inbox.funnel.stage');
 Route::post('conversations/{id}/funnel/tags', [LeadFunnelController::class, 'attachTag'])->name('admin.whatsapp.inbox.funnel.tags.attach');
 Route::delete('conversations/{id}/funnel/tags/{tagId}', [LeadFunnelController::class, 'detachTag'])->name('admin.whatsapp.inbox.funnel.tags.detach');

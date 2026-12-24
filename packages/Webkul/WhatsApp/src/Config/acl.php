@@ -13,6 +13,7 @@ return [
             'admin.whatsapp.inbox.lead.search',
             'admin.whatsapp.quick-replies.list',
             'admin.whatsapp.inbox.funnel.show',
+            'admin.whatsapp.inbox.origin',
             'admin.whatsapp.inbox.templates.list',
         ],
         'sort'  => 3,
