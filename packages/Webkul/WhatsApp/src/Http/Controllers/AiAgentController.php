@@ -40,7 +40,7 @@ class AiAgentController extends Controller
 
         $session = $request->filled('session')
             ? $sessions->firstWhere('id', (int) $request->query('session')) ?? abort(404)
-            : $sessions->first();
+            : ($sessions->count() === 1 ? $sessions->first() : null);
 
         return view('whatsapp::ai-agent.index', [
             'sessions' => $sessions->map(fn (Session $item) => [

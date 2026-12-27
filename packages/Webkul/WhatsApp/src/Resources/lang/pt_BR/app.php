@@ -818,6 +818,8 @@ return [
         'subtitle' => 'Um agente por número de WhatsApp. Ele só atende depois que você ligar.',
         'number' => 'Número',
         'mode' => 'Modo',
+        'number_choose' => 'Selecione o número',
+        'number_choose_hint' => 'Selecione o número para ver e configurar o agente dele.',
         'no_numbers' => 'Nenhum número de WhatsApp disponível para você. Conecte um número em WhatsApp → Conexões.',
         'loading' => 'Carregando...',
         'saved' => 'Salvo.',
