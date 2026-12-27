@@ -342,6 +342,7 @@
                             </div>
 
                             <form class="aia-actions" v-if="canEdit" @submit.prevent="ask">
+                                <input type="text" v-model="ddd" inputmode="numeric" maxlength="2" :placeholder="labels.test.ddd" :aria-label="labels.test.ddd" style="width:130px">
                                 <input type="text" v-model="message" maxlength="1000" :placeholder="labels.test.placeholder" style="flex:1" required>
                                 <button type="submit" class="aia-btn is-primary" :disabled="asking || ! message.trim()">@{{ asking ? labels.test.sending : labels.test.send }}</button>
                                 <button type="button" class="aia-btn" v-if="chat.length" :disabled="asking" @click="chat = []; last = null">@{{ labels.test.restart }}</button>
@@ -492,6 +493,7 @@
                         loadingModels: false,
                         modelsRequest: 0,
                         message: '',
+                        ddd: '',
                         asking: false,
                         chat: [],
                         last: null,
@@ -779,7 +781,7 @@
                                 ...(run.answer ? [{ role: 'agente', text: run.answer }] : []),
                             ]).slice(-20);
 
-                            const { data } = await this.$axios.post(this.urls.test, { message, history });
+                            const { data } = await this.$axios.post(this.urls.test, { message, history, ddd: /^\d{2}$/.test(this.ddd) ? this.ddd : null });
 
                             this.chat.push(data.run);
                             this.last = data.run;

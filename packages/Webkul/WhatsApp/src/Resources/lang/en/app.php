@@ -1016,6 +1016,7 @@ return [
             ],
         ],
         'test' => [
+            'ddd' => 'Area code (optional)',
             'restart' => 'Restart conversation',
             'title' => 'Test conversation',
             'hint' => 'Nothing is sent on WhatsApp. Write as if you were a customer.',
