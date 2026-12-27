@@ -16,7 +16,7 @@ use Webkul\WhatsApp\Models\Message;
 final class AiAutoReply
 {
     /** Messages sent one after the other are answered together. */
-    public const WAIT_SECONDS = 8;
+    public const WAIT_SECONDS = 4;
 
     /** The running agent of the conversation's number, when this conversation is one it answers. */
     public static function agent(Conversation $conversation): ?AiAgent
