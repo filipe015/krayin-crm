@@ -84,6 +84,7 @@
                         <label class="aia-check" style="margin-top:0">
                             @{{ labels.number }}
                             <select :value="sessionId" @change="pickSession($event.target.value)" style="width:260px">
+                                <option :value="0" v-if="! sessionId" disabled>@{{ labels.number_choose }}</option>
                                 <option v-for="item in sessions" :key="item.id" :value="item.id">@{{ item.name }} · @{{ labels.channels[item.channel] || item.channel }}</option>
                             </select>
                         </label>
@@ -93,7 +94,7 @@
                 </div>
 
                 <section class="aia-box" v-if="! sessions.length || ! state">
-                    <p>@{{ labels.no_numbers }}</p>
+                    <p>@{{ sessions.length ? labels.number_choose_hint : labels.no_numbers }}</p>
                 </section>
 
                 <template v-else>

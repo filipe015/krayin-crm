@@ -818,6 +818,8 @@ return [
         'subtitle' => 'One agent per WhatsApp number. It only answers after you turn it on.',
         'number' => 'Number',
         'mode' => 'Mode',
+        'number_choose' => 'Select the number',
+        'number_choose_hint' => 'Select a number to see and set up its agent.',
         'no_numbers' => 'No WhatsApp number available to you. Connect one in WhatsApp → Connections.',
         'loading' => 'Loading...',
         'saved' => 'Saved.',

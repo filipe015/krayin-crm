@@ -798,3 +798,15 @@ it('collects what the playbook asks before handing a booking over, only with a p
     Http::assertSent(fn (Request $request) => str_contains($request['messages'][0]['content'], 'colete-os com "responder"') === $collects
         && ! str_contains($request['messages'][0]['content'], '"contato"'));
 })->with([['spin', true], ['nenhum', false]]);
+
+it('does not pick a number for who has several', function () {
+    $first = aiSession('um');
+    aiSession('dois');
+    $this->actingAs(getDefaultAdmin(), 'user');
+
+    $page = $this->get(route('admin.ai-agent.index'))->assertOk();
+
+    expect($page->viewData('state'))->toBeNull()
+        ->and($page->viewData('sessionId'))->toBe(0)
+        ->and($this->get(route('admin.ai-agent.index', ['session' => $first]))->viewData('sessionId'))->toBe($first);
+});
