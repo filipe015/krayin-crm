@@ -12,11 +12,13 @@ use Webkul\Lead\Models\Pipeline;
 use Webkul\Tag\Models\Tag;
 use Webkul\WhatsApp\Channels\Waha\WahaClient;
 use Webkul\WhatsApp\Models\Conversation;
-use Webkul\WhatsApp\Support\ConversationWindow;
 use Webkul\WhatsApp\Models\Message;
 use Webkul\WhatsApp\Models\Session;
-use Webkul\WhatsApp\Support\WahaSessions;
+use Webkul\WhatsApp\Support\AiAutoReply;
+use Webkul\WhatsApp\Support\ConversationWindow;
 use Webkul\WhatsApp\Support\InboxPresenter;
+use Webkul\WhatsApp\Support\VoiceTranscoder;
+use Webkul\WhatsApp\Support\WahaSessions;
 
 class InboxController extends Controller
 {
@@ -35,33 +37,34 @@ class InboxController extends Controller
             : null;
 
         return view('whatsapp::inbox.index', [
-            'initial'  => $initial ? $this->conversationData($initial) : null,
+            'initial' => $initial ? $this->conversationData($initial) : null,
             'sessions' => WahaSessions::scope(Session::query())->when(bouncer()->getAllowedSessionIds(), fn ($query, $ids) => $query->whereIn('id', $ids))->orderBy('name')->get(['id', 'name']),
             'funnelFilters' => $this->funnelFilters(),
             'hub' => (bool) config('whatsapp.hub'),
-            'cloudVoice' => \Webkul\WhatsApp\Support\VoiceTranscoder::available(),
-            'urls'     => [
+            'cloudVoice' => VoiceTranscoder::available(),
+            'urls' => [
                 'conversations' => route('admin.whatsapp.inbox.conversations'),
-                'messages'      => route('admin.whatsapp.inbox.messages', ['id' => '__ID__']),
-                'read'          => route('admin.whatsapp.inbox.read', ['id' => '__ID__']),
-                'claim'         => route('admin.whatsapp.inbox.claim', ['id' => '__ID__']),
-                'status'        => route('admin.whatsapp.inbox.status', ['id' => '__ID__']),
-                'link'          => route('admin.whatsapp.inbox.lead.link', ['id' => '__ID__']),
-                'createLead'    => route('admin.whatsapp.inbox.lead.create', ['id' => '__ID__']),
-                'leadOptions'   => route('admin.whatsapp.inbox.lead.options', ['id' => '__ID__']),
-                'send'          => route('admin.whatsapp.inbox.send', ['id' => '__ID__']),
-                'typing'        => config('whatsapp.send_typing') ? route('admin.whatsapp.inbox.typing', ['id' => '__ID__']) : null,
-                'retry'         => route('admin.whatsapp.inbox.retry', ['id' => '__ID__']),
-                'schedule'      => route('admin.whatsapp.inbox.schedule.update', ['id' => '__ID__']),
-                'templates'     => route('admin.whatsapp.inbox.templates.list', ['id' => '__ID__']),
-                'sendTemplate'  => route('admin.whatsapp.inbox.templates.send', ['id' => '__ID__']),
-                'leadSearch'    => route('admin.whatsapp.inbox.lead.search'),
-                'quickReplies'  => route('admin.whatsapp.quick-replies.list'),
-                'funnel'        => route('admin.whatsapp.inbox.funnel.show', ['id' => '__ID__']),
-                'origin'        => route('admin.whatsapp.inbox.origin', ['id' => '__ID__']),
-                'funnelStage'   => route('admin.whatsapp.inbox.funnel.stage', ['id' => '__ID__']),
-                'funnelTags'    => route('admin.whatsapp.inbox.funnel.tags.attach', ['id' => '__ID__']),
-                'funnelTagOff'  => route('admin.whatsapp.inbox.funnel.tags.detach', ['id' => '__ID__', 'tagId' => '__TAG__']),
+                'messages' => route('admin.whatsapp.inbox.messages', ['id' => '__ID__']),
+                'read' => route('admin.whatsapp.inbox.read', ['id' => '__ID__']),
+                'claim' => route('admin.whatsapp.inbox.claim', ['id' => '__ID__']),
+                'ai' => route('admin.whatsapp.inbox.ai', ['id' => '__ID__']),
+                'status' => route('admin.whatsapp.inbox.status', ['id' => '__ID__']),
+                'link' => route('admin.whatsapp.inbox.lead.link', ['id' => '__ID__']),
+                'createLead' => route('admin.whatsapp.inbox.lead.create', ['id' => '__ID__']),
+                'leadOptions' => route('admin.whatsapp.inbox.lead.options', ['id' => '__ID__']),
+                'send' => route('admin.whatsapp.inbox.send', ['id' => '__ID__']),
+                'typing' => config('whatsapp.send_typing') ? route('admin.whatsapp.inbox.typing', ['id' => '__ID__']) : null,
+                'retry' => route('admin.whatsapp.inbox.retry', ['id' => '__ID__']),
+                'schedule' => route('admin.whatsapp.inbox.schedule.update', ['id' => '__ID__']),
+                'templates' => route('admin.whatsapp.inbox.templates.list', ['id' => '__ID__']),
+                'sendTemplate' => route('admin.whatsapp.inbox.templates.send', ['id' => '__ID__']),
+                'leadSearch' => route('admin.whatsapp.inbox.lead.search'),
+                'quickReplies' => route('admin.whatsapp.quick-replies.list'),
+                'funnel' => route('admin.whatsapp.inbox.funnel.show', ['id' => '__ID__']),
+                'origin' => route('admin.whatsapp.inbox.origin', ['id' => '__ID__']),
+                'funnelStage' => route('admin.whatsapp.inbox.funnel.stage', ['id' => '__ID__']),
+                'funnelTags' => route('admin.whatsapp.inbox.funnel.tags.attach', ['id' => '__ID__']),
+                'funnelTagOff' => route('admin.whatsapp.inbox.funnel.tags.detach', ['id' => '__ID__', 'tagId' => '__TAG__']),
             ],
         ]);
     }
@@ -69,14 +72,14 @@ class InboxController extends Controller
     public function conversations(Request $request): JsonResponse
     {
         $filters = $request->validate([
-            'tab'        => ['nullable', 'in:queue,mine,all,closed'],
-            'search'     => ['nullable', 'string', 'max:100'],
-            'unread'     => ['nullable', 'boolean'],
+            'tab' => ['nullable', 'in:queue,mine,all,closed'],
+            'search' => ['nullable', 'string', 'max:100'],
+            'unread' => ['nullable', 'boolean'],
             'session_id' => ['nullable', 'integer'],
-            'stage_id'   => ['nullable', 'string', 'regex:/^(none|\d+)$/'],
-            'tag_id'     => ['nullable', 'integer'],
-            'page'       => ['nullable', 'integer', 'min:1'],
-            'sort'       => ['nullable', 'in:recent,waiting'],
+            'stage_id' => ['nullable', 'string', 'regex:/^(none|\d+)$/'],
+            'tag_id' => ['nullable', 'integer'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'sort' => ['nullable', 'in:recent,waiting'],
         ]);
 
         $userId = (int) auth()->guard('user')->id();
@@ -99,9 +102,9 @@ class InboxController extends Controller
             ]);
 
         match ($filters['tab'] ?? 'queue') {
-            'queue'  => $query->where('status', 'open')->whereNull('assigned_user_id'),
-            'mine'   => $query->where('status', 'open')->where('assigned_user_id', $userId),
-            'all'    => $query->where('status', 'open'),
+            'queue' => $query->where('status', 'open')->whereNull('assigned_user_id'),
+            'mine' => $query->where('status', 'open')->where('assigned_user_id', $userId),
+            'all' => $query->where('status', 'open'),
             'closed' => $query->where('status', 'closed'),
         };
 
@@ -159,10 +162,10 @@ class InboxController extends Controller
             ->get();
 
         return response()->json([
-            'data'     => $rows->take(self::LIST_SIZE)->map(fn (Conversation $conversation) => $this->conversationData($conversation))->values(),
+            'data' => $rows->take(self::LIST_SIZE)->map(fn (Conversation $conversation) => $this->conversationData($conversation))->values(),
             'has_more' => $rows->count() > self::LIST_SIZE,
             'unread_total' => $unreadTotal,
-            'tab_counts'   => config('whatsapp.hub') ? $this->tabCounts($userId) : null,
+            'tab_counts' => config('whatsapp.hub') ? $this->tabCounts($userId) : null,
         ]);
     }
 
@@ -207,7 +210,7 @@ class InboxController extends Controller
         }
 
         return response()->json([
-            'data'     => $rows->take(self::THREAD_SIZE)->reverse()->values()->map(fn (Message $message) => InboxPresenter::message($message)),
+            'data' => $rows->take(self::THREAD_SIZE)->reverse()->values()->map(fn (Message $message) => InboxPresenter::message($message)),
             'has_more' => $rows->count() > self::THREAD_SIZE,
             'presence' => Cache::get('whatsapp.presence.'.$conversation->id),
             'scheduled' => Message::query()
@@ -231,11 +234,11 @@ class InboxController extends Controller
 
         if ($lastInboundId) {
             DB::table('whatsapp_conversation_reads')->upsert([[
-                'conversation_id'      => $conversation->id,
-                'user_id'              => auth()->guard('user')->id(),
+                'conversation_id' => $conversation->id,
+                'user_id' => auth()->guard('user')->id(),
                 'last_read_message_id' => $lastInboundId,
-                'created_at'           => now(),
-                'updated_at'           => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
             ]], ['conversation_id', 'user_id'], ['last_read_message_id', 'updated_at']);
         }
 
@@ -253,6 +256,20 @@ class InboxController extends Controller
         return response()->json([
             'assigned' => $conversation->assigned_user_id ? ['id' => $user->id, 'name' => $user->name] : null,
         ]);
+    }
+
+    /**
+     * Pauses or resumes the AI agent on this conversation.
+     */
+    public function ai(Request $request, int $id): JsonResponse
+    {
+        $data = $request->validate(['paused' => ['required', 'boolean']]);
+
+        $conversation = $this->conversation($id);
+
+        $data['paused'] ? AiAutoReply::pause($conversation, 'manual') : AiAutoReply::resume($conversation);
+
+        return response()->json(['ai' => AiAutoReply::state($conversation->fresh())]);
     }
 
     public function status(Request $request, int $id): JsonResponse
@@ -274,39 +291,40 @@ class InboxController extends Controller
     private function conversationData(Conversation $conversation): array
     {
         return [
-            'id'         => $conversation->id,
+            'id' => $conversation->id,
             'session_id' => $conversation->session_id,
             'session_status' => $conversation->session?->status,
-            'channel'    => $conversation->session?->channel ?? 'waha',
-            'window'     => $conversation->session?->channel === 'cloud'
+            'channel' => $conversation->session?->channel ?? 'waha',
+            'window' => $conversation->session?->channel === 'cloud'
                 ? [
-                    'open'       => ConversationWindow::isOpen($conversation->last_inbound_at),
+                    'open' => ConversationWindow::isOpen($conversation->last_inbound_at),
                     'expires_at' => ConversationWindow::expiresAt($conversation)?->toIso8601String(),
                 ]
                 : null,
-            'name'       => $conversation->contact_name,
-            'phone'      => $conversation->contact_phone,
-            'status'     => $conversation->status,
-            'preview'    => $conversation->last_message_preview,
-            'presence'   => Cache::get('whatsapp.presence.'.$conversation->id),
-            'unread'     => (int) $conversation->unread_count,
-            'scheduled'  => (int) ($conversation->scheduled_count ?? 0),
-            'sort_at'    => ($conversation->last_message_at ?? $conversation->created_at)?->toIso8601String(),
-            'lead'       => $conversation->lead ? [
-                'id'    => $conversation->lead->id,
+            'name' => $conversation->contact_name,
+            'phone' => $conversation->contact_phone,
+            'status' => $conversation->status,
+            'preview' => $conversation->last_message_preview,
+            'presence' => Cache::get('whatsapp.presence.'.$conversation->id),
+            'unread' => (int) $conversation->unread_count,
+            'scheduled' => (int) ($conversation->scheduled_count ?? 0),
+            'sort_at' => ($conversation->last_message_at ?? $conversation->created_at)?->toIso8601String(),
+            'lead' => $conversation->lead ? [
+                'id' => $conversation->lead->id,
                 'title' => $conversation->lead->title,
-                'url'   => route('admin.leads.view', $conversation->lead->id),
+                'url' => route('admin.leads.view', $conversation->lead->id),
                 'stage' => $conversation->lead->stage?->name,
             ] : null,
             // Click-to-WhatsApp ad that opened the chat ("Origem: anúncio" in the side panel).
-            'ad'       => $conversation->ad_captured_at !== null ? [
-                'title'     => $conversation->ad_title,
-                'body'      => $conversation->ad_body,
+            'ad' => $conversation->ad_captured_at !== null ? [
+                'title' => $conversation->ad_title,
+                'body' => $conversation->ad_body,
                 'source_id' => $conversation->ad_source_id,
                 // Only http(s) links are rendered as a link.
-                'url'       => preg_match('#^https?://#i', (string) $conversation->ad_source_url) ? $conversation->ad_source_url : null,
-                'type'      => $conversation->ad_source_type,
+                'url' => preg_match('#^https?://#i', (string) $conversation->ad_source_url) ? $conversation->ad_source_url : null,
+                'type' => $conversation->ad_source_type,
             ] : null,
+            'ai' => AiAutoReply::state($conversation),
             'assigned' => $conversation->assignedUser
                 ? ['id' => $conversation->assignedUser->id, 'name' => $conversation->assignedUser->name]
                 : null,
@@ -325,13 +343,13 @@ class InboxController extends Controller
         $several = $pipelines->count() > 1;
 
         $stages = $pipelines->flatMap(fn ($pipeline) => $pipeline->stages->map(fn ($stage) => [
-            'id'   => $stage->id,
+            'id' => $stage->id,
             'name' => $several ? $pipeline->name.' · '.$stage->name : $stage->name,
         ]))->values();
 
         return [
             'stages' => $stages,
-            'tags'   => Tag::query()->orderBy('name')->limit(200)->get(['id', 'name', 'color']),
+            'tags' => Tag::query()->orderBy('name')->limit(200)->get(['id', 'name', 'color']),
         ];
     }
 

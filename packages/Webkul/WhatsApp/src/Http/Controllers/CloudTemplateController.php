@@ -8,17 +8,18 @@ use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Webkul\Lead\Models\Lead;
 use Webkul\WhatsApp\Channels\Cloud\CloudApiException;
 use Webkul\WhatsApp\Channels\Cloud\CloudClient;
-use Webkul\Lead\Models\Lead;
 use Webkul\WhatsApp\Jobs\SendWhatsAppMessage;
 use Webkul\WhatsApp\Models\Conversation;
 use Webkul\WhatsApp\Models\Message;
 use Webkul\WhatsApp\Models\Session;
+use Webkul\WhatsApp\Models\TemplateVariableMap;
+use Webkul\WhatsApp\Support\AiAutoReply;
 use Webkul\WhatsApp\Support\InboxPresenter;
 use Webkul\WhatsApp\Support\ScheduleTime;
 use Webkul\WhatsApp\Support\TemplateSending;
-use Webkul\WhatsApp\Models\TemplateVariableMap;
 use Webkul\WhatsApp\Support\TemplateVariables;
 
 /**
@@ -43,11 +44,11 @@ class CloudTemplateController extends Controller
     public function send(Request $request, int $id): JsonResponse
     {
         $data = $request->validate([
-            'name'        => ['required', 'string', 'max:512'],
-            'language'    => ['required', 'string', 'max:20'],
-            'variables'   => ['nullable', 'array', 'max:20'],
+            'name' => ['required', 'string', 'max:512'],
+            'language' => ['required', 'string', 'max:20'],
+            'variables' => ['nullable', 'array', 'max:20'],
             'variables.*' => ['nullable', 'string', 'max:1024'],
-            'scheduled_at'   => ['nullable', 'date_format:Y-m-d\TH:i'],
+            'scheduled_at' => ['nullable', 'date_format:Y-m-d\TH:i'],
             'schedule_title' => ['nullable', 'string', 'max:100'],
         ]);
 
@@ -79,17 +80,17 @@ class CloudTemplateController extends Controller
 
         $message = DB::transaction(function () use ($conversation, $payload, $rendered, $user, $scheduledAt, $title) {
             $message = Message::query()->create([
-                'conversation_id'  => $conversation->id,
-                'direction'        => 'outbound',
-                'status'           => $scheduledAt !== null ? 'scheduled' : 'queued',
-                'scheduled_at'     => $scheduledAt,
-                'scheduled_title'  => $scheduledAt !== null ? $title : null,
-                'source'           => 'crm',
-                'content'          => $rendered,
-                'message_type'     => 'template',
+                'conversation_id' => $conversation->id,
+                'direction' => 'outbound',
+                'status' => $scheduledAt !== null ? 'scheduled' : 'queued',
+                'scheduled_at' => $scheduledAt,
+                'scheduled_title' => $scheduledAt !== null ? $title : null,
+                'source' => 'crm',
+                'content' => $rendered,
+                'message_type' => 'template',
                 'template_payload' => $payload,
-                'sent_by_user_id'  => $user->id,
-                'sender_name'      => $user->name,
+                'sent_by_user_id' => $user->id,
+                'sender_name' => $user->name,
             ]);
 
             // A scheduled template changes nothing in the conversation until it is sent.
@@ -106,6 +107,7 @@ class CloudTemplateController extends Controller
         });
 
         if ($scheduledAt === null) {
+            AiAutoReply::teamAnswered($conversation);
             SendWhatsAppMessage::dispatch($message->id);
         }
 
@@ -212,12 +214,12 @@ class CloudTemplateController extends Controller
         preg_match_all('/\{\{(\d+)\}\}/', $body, $matches);
 
         return [
-            'name'      => (string) ($template['name'] ?? ''),
-            'language'  => (string) ($template['language'] ?? ''),
-            'category'  => strtoupper((string) ($template['category'] ?? '')),
-            'body'      => $body,
-            'header'    => $header,
-            'footer'    => $footer,
+            'name' => (string) ($template['name'] ?? ''),
+            'language' => (string) ($template['language'] ?? ''),
+            'category' => strtoupper((string) ($template['category'] ?? '')),
+            'body' => $body,
+            'header' => $header,
+            'footer' => $footer,
             'variables' => $matches[1] === [] ? 0 : (int) max($matches[1]),
             'supported' => $supported && $body !== '',
         ];

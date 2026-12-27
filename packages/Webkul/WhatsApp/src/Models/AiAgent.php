@@ -10,10 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class AiAgent extends Model
 {
-    public const MODES = ['desligado', 'sombra', 'sugestao', 'automatico'];
-
-    /** Modes the screen shows as "em breve" and the server refuses. */
-    public const MODES_AVAILABLE = ['desligado'];
+    public const MODES = ['desligado', 'automatico'];
 
     public const PROVIDERS = ['openai', 'openrouter'];
 
@@ -24,7 +21,7 @@ class AiAgent extends Model
 
     protected $table = 'ai_agents';
 
-    protected $fillable = ['name', 'mode', 'provider', 'api_key', 'model', 'tone', 'sells', 'goal', 'never_do', 'disclose_ai', 'playbook', 'playbook_steps'];
+    protected $fillable = ['name', 'mode', 'provider', 'api_key', 'model', 'tone', 'sells', 'goal', 'never_do', 'disclose_ai', 'playbook', 'playbook_steps', 'only_numbers', 'max_replies'];
 
     protected $hidden = ['api_key'];
 
@@ -34,12 +31,14 @@ class AiAgent extends Model
         'tone' => 'acolhedor',
         'disclose_ai' => true,
         'playbook' => 'nenhum',
+        'max_replies' => 10,
     ];
 
     protected $casts = [
         'api_key' => 'encrypted',
         'disclose_ai' => 'boolean',
         'playbook_steps' => 'array',
+        'activated_at' => 'datetime',
     ];
 
     public function sources(): HasMany

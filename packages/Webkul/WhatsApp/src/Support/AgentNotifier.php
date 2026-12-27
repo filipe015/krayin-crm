@@ -22,13 +22,13 @@ class AgentNotifier
     public const EVENTS = ['new_lead', 'new_message'];
 
     private const MEDIA_LABELS = [
-        'image'    => '[imagem]',
-        'audio'    => '[áudio]',
-        'video'    => '[vídeo]',
+        'image' => '[imagem]',
+        'audio' => '[áudio]',
+        'video' => '[vídeo]',
         'document' => '[documento]',
-        'sticker'  => '[figurinha]',
+        'sticker' => '[figurinha]',
         'location' => '[localização]',
-        'contact'  => '[contato]',
+        'contact' => '[contato]',
     ];
 
     public static function session(): string
@@ -37,7 +37,7 @@ class AgentNotifier
     }
 
     /**
-     * @return list<string>  chatIds: digits become 55…@c.us, anything with "@" is kept as is.
+     * @return list<string> chatIds: digits become 55…@c.us, anything with "@" is kept as is.
      */
     public static function destinations(): array
     {
@@ -106,6 +106,24 @@ class AgentNotifier
     public function newMessage(Conversation $conversation, Message $message): void
     {
         $this->safely(fn () => $this->messageNotice($conversation, $message));
+    }
+
+    /** The AI agent stopped and the team has to answer. */
+    public function aiHandOver(Conversation $conversation, string $reason): void
+    {
+        $this->safely(function () use ($conversation, $reason) {
+            if (! self::enabled()) {
+                return;
+            }
+
+            $this->send(sprintf(
+                'A IA passou a conversa de %s (%s) para a equipe: %s. Responder: %s',
+                self::name($conversation),
+                self::phone($conversation),
+                $reason,
+                self::url($conversation),
+            ));
+        });
     }
 
     private function safely(\Closure $notice): void

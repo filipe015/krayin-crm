@@ -51,7 +51,7 @@
             .aia-pill{display:inline-block;padding:3px 10px;border-radius:99px;background:var(--d-accent-soft);font-size:12px;font-weight:600}
             .aia-pill.is-good{background:var(--d-good-soft);color:var(--d-good)}
             .aia-pill.is-warn{background:var(--d-warn-soft);color:var(--d-warn)}
-            .aia-mode{display:flex;flex-direction:column;gap:6px;padding:14px;border:2px solid var(--d-border);border-radius:8px;text-align:left}
+            .aia-mode{font:inherit;color:inherit;background:var(--d-bg);cursor:pointer;display:flex;flex-direction:column;gap:6px;padding:14px;border:2px solid var(--d-border);border-radius:8px;text-align:left}
             .aia-mode.is-on{border-color:var(--d-accent)}
             .aia-mode.is-soon{opacity:.6}
             .aia-note{margin-top:12px;padding:10px 14px;border-radius:6px;background:var(--d-soft);font-size:13px}
@@ -112,13 +112,30 @@
                             <h2>@{{ labels.overview.how }}</h2>
 
                             <div class="aia-grid" style="margin-top:12px">
-                                <div class="aia-mode" v-for="(mode, key) in labels.modes" :key="key" :class="{ 'is-on': state.agent.mode === key, 'is-soon': key !== 'desligado' }" :aria-disabled="key !== 'desligado'">
-                                    <strong>@{{ mode.name }} <span class="aia-pill is-warn" v-if="key !== 'desligado'">@{{ labels.overview.soon }}</span></strong>
+                                <button type="button" class="aia-mode" v-for="(mode, key) in labels.modes" :key="key" :class="{ 'is-on': state.agent.mode === key }" :aria-pressed="state.agent.mode === key" :disabled="! canEdit || busy" @click="setMode(key)">
+                                    <strong>@{{ mode.name }}</strong>
                                     <span class="aia-sub">@{{ mode.desc }}</span>
-                                </div>
+                                </button>
                             </div>
 
-                            <p class="aia-note">@{{ labels.overview.off_note }}</p>
+                            <p class="aia-note">@{{ state.agent.mode === 'automatico' ? (state.agent.only_numbers ? labels.overview.on_list_note : labels.overview.on_note) : labels.overview.off_note }}</p>
+
+                            <form @submit.prevent="saveLimits">
+                                <label class="aia-field">
+                                    @{{ labels.overview.only_numbers }}
+                                    <textarea rows="2" v-model="limits.only_numbers" maxlength="1000" placeholder="5561999998888" :disabled="! canEdit"></textarea>
+                                </label>
+                                <p class="aia-sub">@{{ labels.overview.only_numbers_hint }}</p>
+
+                                <label class="aia-field" style="max-width:220px">
+                                    @{{ labels.overview.max_replies }}
+                                    <input type="number" v-model.number="limits.max_replies" min="1" max="50" :disabled="! canEdit" required>
+                                </label>
+
+                                <div class="aia-actions" v-if="canEdit">
+                                    <button type="submit" class="aia-btn is-primary" :disabled="busy">@{{ busy ? labels.saving : labels.save }}</button>
+                                </div>
+                            </form>
                         </section>
 
                         <section class="aia-box">
@@ -135,7 +152,6 @@
                                 <button type="button" class="aia-btn" @click="open(step.tab)">@{{ labels.overview.open }}</button>
                             </div>
 
-                            <p class="aia-sub" style="margin-top:8px">@{{ labels.overview.limits_soon }}</p>
                         </section>
                     </template>
 
@@ -465,6 +481,7 @@
                         notice: '',
                         settings: {},
                         playbook: { key: 'nenhum', steps: [] },
+                        limits: { only_numbers: '', max_replies: 10 },
                         connection: {},
                         source: {},
                         editing: null,
@@ -561,8 +578,28 @@
                         const agent = this.state.agent;
 
                         this.settings = { name: agent.name || '', tone: agent.tone, sells: agent.sells || '', goal: agent.goal || '', never_do: agent.never_do || '', disclose_ai: agent.disclose_ai };
+                        this.limits = { only_numbers: agent.only_numbers || '', max_replies: agent.max_replies };
                         this.playbook = { key: agent.playbook, steps: agent.playbook_steps.map(step => ({ ...step })) };
                         this.connection = { provider: agent.provider, model: agent.model || '', api_key: '' };
+                    },
+
+                    saveLimits() {
+                        this.send(() => this.$axios.put(this.urls.settings, this.limits), () => this.fillForms());
+                    },
+
+                    // The list on screen goes along, so turning it on never ignores a number just typed.
+                    setMode(mode) {
+                        if (mode === this.state.agent.mode) {
+                            return;
+                        }
+
+                        const overview = this.labels.overview;
+
+                        if (mode === 'automatico' && ! confirm(this.limits.only_numbers.trim() ? overview.confirm_list : overview.confirm_all)) {
+                            return;
+                        }
+
+                        this.send(() => this.$axios.put(this.urls.settings, { mode, ...this.limits }), () => this.fillForms());
                     },
 
                     savePlaybook() {
