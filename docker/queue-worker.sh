@@ -4,6 +4,6 @@
 cd /var/www/html || exit 1
 
 while true; do
-    runuser -u www-data -- php artisan queue:work --sleep=3 --tries=1 --timeout=75 --max-time=3600 --no-interaction
+    runuser -u www-data -- php artisan queue:work --sleep=1 --tries=1 --timeout=75 --max-time=3600 --no-interaction
     sleep 2
 done
