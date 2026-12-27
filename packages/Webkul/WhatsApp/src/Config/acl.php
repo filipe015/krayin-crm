@@ -73,6 +73,7 @@ return [
             'admin.whatsapp.templates.mapping',
             'admin.whatsapp.templates.update',
             'admin.whatsapp.templates.destroy',
+            'admin.whatsapp.templates.copy',
         ],
         'sort'  => 5,
     ], [

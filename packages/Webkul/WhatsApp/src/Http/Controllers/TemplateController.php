@@ -35,6 +35,7 @@ class TemplateController extends Controller
                 'mapping'     => route('admin.whatsapp.templates.mapping'),
                 'update'      => route('admin.whatsapp.templates.update'),
                 'destroy'     => route('admin.whatsapp.templates.destroy'),
+                'copy'        => route('admin.whatsapp.templates.copy'),
                 'connections' => route('admin.whatsapp.connections.index'),
                 'inbox'       => route('admin.whatsapp.inbox.index'),
             ],
@@ -47,7 +48,9 @@ class TemplateController extends Controller
     public function list(Request $request): JsonResponse
     {
         $numbers = $this->numbers();
-        $session = $numbers->firstWhere('id', (int) $request->query('session_id')) ?? $numbers->first();
+        // With more than one number the person picks first: each account has its own templates.
+        $session = $numbers->firstWhere('id', (int) $request->query('session_id'))
+            ?? ($numbers->count() === 1 ? $numbers->first() : null);
 
         $payload = [
             'numbers'    => $numbers->map(fn (Session $number) => ['id' => $number->id, 'name' => $number->name, 'phone' => $number->phone])->values(),
@@ -128,6 +131,71 @@ class TemplateController extends Controller
             'status'   => strtoupper((string) ($created['status'] ?? 'PENDING')),
             'category' => strtoupper((string) ($created['category'] ?? $data['category'])),
         ]], 201);
+    }
+
+    /**
+     * Copies one approved template to another number's account; Meta reviews the copy.
+     * One per request, so a long list does not run into the server's time limit.
+     */
+    public function copy(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'from_session_id' => ['required', 'integer'],
+            'session_id'      => ['required', 'integer', 'different:from_session_id'],
+            'name'            => ['required', 'string', 'max:512'],
+            'language'        => ['required', 'string', 'max:20'],
+        ]);
+
+        $from = $this->numbers()->firstWhere('id', (int) $data['from_session_id']);
+        $session = $this->numbers()->firstWhere('id', (int) $data['session_id']);
+
+        abort_if($from === null || $session === null, 404, trans('whatsapp::app.templates.no_number'));
+        abort_if($from->credentials['waba_id'] === $session->credentials['waba_id'], 422, trans('whatsapp::app.templates.copy_same_account'));
+
+        try {
+            $template = collect(CloudClient::forSession($from)->templates())->first(
+                fn ($item) => ($item['name'] ?? '') === $data['name'] && ($item['language'] ?? '') === $data['language'] && strtoupper((string) ($item['status'] ?? '')) === 'APPROVED'
+            );
+
+            abort_if($template === null, 404, trans('whatsapp::app.inbox.template_unavailable'));
+            // Media headers and dynamic buttons need files or samples this screen does not have.
+            abort_unless(CloudTemplateController::describe((array) $template)['supported'], 422, trans('whatsapp::app.templates.copy_unsupported'));
+
+            $created = CloudClient::forSession($session)->createTemplate($data['name'], strtoupper((string) $template['category']), $data['language'], array_values((array) $template['components']));
+        } catch (CloudApiException $exception) {
+            return response()->json(['message' => trans('whatsapp::app.templates.create_failed', ['reason' => $exception->getMessage()])], 422);
+        }
+
+        Cache::forget('whatsapp.cloud.templates.'.$session->id);
+
+        return response()->json(['data' => ['status' => strtoupper((string) ($created['status'] ?? 'PENDING'))]], 201);
+    }
+
+    /**
+     * The meaning of the variables is saved by name and language, so a copy in another account
+     * shares it. When unsure (Meta unavailable), say yes and keep it.
+     */
+    private function usedByAnotherAccount(Session $session, string $name, string $language): bool
+    {
+        $others = Session::query()->where('channel', 'cloud')->whereKeyNot($session->id)->get()
+            ->filter(fn (Session $other) => ! empty($other->credentials['access_token'])
+                && ! empty($other->credentials['waba_id'])
+                && $other->credentials['waba_id'] !== $session->credentials['waba_id']);
+
+        foreach ($others as $other) {
+            try {
+                $found = collect(CloudClient::forSession($other)->templates())
+                    ->contains(fn ($item) => ($item['name'] ?? '') === $name && ($item['language'] ?? '') === $language);
+            } catch (CloudApiException $exception) {
+                return true;
+            }
+
+            if ($found) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -244,7 +312,7 @@ class TemplateController extends Controller
                 ['template_name' => $data['name'], 'template_language' => $data['language']],
                 ['sources' => $sources],
             );
-        } elseif (count(TemplateVariableMap::sourcesFor($data['name'], $data['language'])) !== count($numbers)) {
+        } elseif (count(TemplateVariableMap::sourcesFor($data['name'], $data['language'])) !== count($numbers) && ! $this->usedByAnotherAccount($session, $data['name'], $data['language'])) {
             // The variables changed and the old meaning no longer fits.
             TemplateVariableMap::query()->where('template_name', $data['name'])->where('template_language', $data['language'])->delete();
         }
@@ -272,9 +340,14 @@ class TemplateController extends Controller
         abort_if($session === null, 404, trans('whatsapp::app.templates.no_number'));
 
         $reminder = ReminderSetting::query()->first();
+        $reminderNumber = Session::query()->where('channel', 'cloud')->where('status', 'WORKING')
+            ->when($reminder?->session_id, fn ($query) => $query->whereKey($reminder->session_id))
+            ->orderBy('id')->first();
+        // A copy in another account is free to go: the reminders do not send from there.
+        $elsewhere = $reminderNumber !== null && ($reminderNumber->credentials['waba_id'] ?? null) !== $session->credentials['waba_id'];
 
         abort_if(
-            $reminder !== null && $reminder->enabled && $reminder->template_name === $data['name'] && $reminder->template_language === $data['language'],
+            ! $elsewhere && $reminder !== null && $reminder->enabled && $reminder->template_name === $data['name'] && $reminder->template_language === $data['language'],
             422,
             trans('whatsapp::app.templates.delete_in_use'),
         );
@@ -285,7 +358,10 @@ class TemplateController extends Controller
             return response()->json(['message' => trans('whatsapp::app.templates.delete_failed', ['reason' => $exception->getMessage()])], 422);
         }
 
-        TemplateVariableMap::query()->where('template_name', $data['name'])->where('template_language', $data['language'])->delete();
+        if (! $this->usedByAnotherAccount($session, $data['name'], $data['language'])) {
+            TemplateVariableMap::query()->where('template_name', $data['name'])->where('template_language', $data['language'])->delete();
+        }
+
         Cache::forget('whatsapp.cloud.templates.'.$session->id);
 
         return response()->json(['deleted' => true]);
@@ -315,13 +391,16 @@ class TemplateController extends Controller
     public function mapping(Request $request): JsonResponse
     {
         $data = $request->validate([
+            'session_id' => ['nullable', 'integer'],
             'name'      => ['required', 'string', 'max:512'],
             'language'  => ['required', 'string', 'max:20'],
             'sources'   => ['required', 'array', 'min:1', 'max:20'],
             'sources.*' => ['string', 'max:210', fn ($attribute, $value, $fail) => TemplateVariables::valid((string) $value) || $fail(trans('whatsapp::app.templates.invalid_source'))],
         ]);
 
-        $session = $this->numbers()->first();
+        $session = isset($data['session_id'])
+            ? $this->numbers()->firstWhere('id', (int) $data['session_id'])
+            : $this->numbers()->first();
 
         abort_if($session === null, 404, trans('whatsapp::app.templates.no_number'));
 

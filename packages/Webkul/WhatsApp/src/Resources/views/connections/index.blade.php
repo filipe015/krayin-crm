@@ -267,6 +267,12 @@
                         </select>
                     </label>
 
+                    <label v-if="reminderNumbers.length > 1" class="wa-conn-field">@{{ labels.reminder_number }}
+                        <select v-model="reminder.session_id" @change="changeReminderNumber">
+                            <option v-for="number in reminderNumbers" :key="number.id" :value="number.id">@{{ number.name }}</option>
+                        </select>
+                    </label>
+
                     <label class="wa-conn-field">@{{ labels.reminder_template }}
                         <select :value="reminderTemplateKey" @change="pickReminderTemplate($event.target.value)">
                             <option value="">@{{ labels.reminder_template_pick }}</option>
@@ -332,6 +338,7 @@
                         reminder: null,
                         reminderOptions: { stages: [], sources: [], offset_options: [], activity_types: [] },
                         reminderTemplates: [],
+                        reminderNumbers: [],
                         ruleOptions: { stages: [], tags: [] },
                         ruleForm: { match_text: '', stage_id: '', tag_id: '' },
                         loading: true,
@@ -712,14 +719,33 @@
                                 activity_types: data.activity_types,
                             };
                             this.reminder = data.data;
+                            this.reminderNumbers = data.numbers || [];
 
                             if (data.has_number) {
-                                const templates = await this.$axios.get(this.urls.reminderTemplates);
-
-                                this.reminderTemplates = templates.data.data;
+                                await this.loadReminderTemplates();
                             }
                         } catch (error) {
                             // Needs an official number; the section stays hidden otherwise.
+                        }
+                    },
+
+                    async loadReminderTemplates() {
+                        const { data } = await this.$axios.get(this.urls.reminderTemplates, { params: { session_id: this.reminder.session_id } });
+
+                        this.reminderTemplates = data.data;
+                    },
+
+                    // Another account, another list: the chosen template does not carry over.
+                    async changeReminderNumber() {
+                        this.reminder.template_name = null;
+                        this.reminder.template_language = null;
+                        this.reminder.variables = [];
+                        this.reminderTemplates = [];
+
+                        try {
+                            await this.loadReminderTemplates();
+                        } catch (error) {
+                            this.notice = (error.response && error.response.data && error.response.data.message) || this.labels.generic_error;
                         }
                     },
 
