@@ -314,6 +314,8 @@
                             <h2>@{{ labels.test.title }}</h2>
                             <p class="aia-sub">@{{ labels.test.hint }}</p>
 
+                            <p class="aia-note">@{{ format(labels.playbook.in_use, { name: playbookName }) }}</p>
+
                             <div class="aia-chat">
                                 <p class="aia-sub" v-if="! chat.length">@{{ labels.test.empty }}</p>
 
@@ -326,6 +328,7 @@
                             <form class="aia-actions" v-if="canEdit" @submit.prevent="ask">
                                 <input type="text" v-model="message" maxlength="1000" :placeholder="labels.test.placeholder" style="flex:1" required>
                                 <button type="submit" class="aia-btn is-primary" :disabled="asking || ! message.trim()">@{{ asking ? labels.test.sending : labels.test.send }}</button>
+                                <button type="button" class="aia-btn" v-if="chat.length" :disabled="asking" @click="chat = []; last = null">@{{ labels.test.restart }}</button>
                             </form>
 
                             <p class="aia-sub" v-if="! state.checklist.connection">@{{ labels.test.not_connected }}</p>
@@ -353,6 +356,47 @@
                             </div>
                         </section>
                     </div>
+
+                    <!-- Playbooks -->
+                    <form class="aia-box" style="max-width:760px" v-if="tab === 'playbook'" @submit.prevent="savePlaybook">
+                        <p class="aia-sub">@{{ labels.playbook.hint }}</p>
+
+                        <label class="aia-field" style="max-width:420px">
+                            @{{ labels.playbook.choose }}
+                            <select v-model="playbook.key" :disabled="! canEdit">
+                                <option value="nenhum">@{{ labels.playbook.none }}</option>
+                                <option v-for="(model, key) in labels.playbook.models" :key="key" :value="key">@{{ model.name }}</option>
+                                <option value="proprio">@{{ labels.playbook.own }}</option>
+                            </select>
+                        </label>
+
+                        <div class="aia-note" v-if="playbook.key === 'bant'">@{{ labels.playbook.bant_warning }}</div>
+
+                        <template v-if="playbook.key === 'proprio'">
+                            <div v-for="(step, index) in playbook.steps" :key="index">
+                                <label class="aia-field">
+                                    @{{ format(labels.playbook.step, { number: index + 1 }) }}
+                                    <input type="text" v-model="step.title" maxlength="80" :disabled="! canEdit" required>
+                                </label>
+                                <label class="aia-field" style="margin-top:4px">
+                                    <textarea rows="2" v-model="step.text" maxlength="500" :aria-label="labels.playbook.instruction" :placeholder="labels.playbook.instruction" :disabled="! canEdit" required></textarea>
+                                </label>
+                                <button type="button" class="aia-btn is-danger" v-if="canEdit" @click="playbook.steps.splice(index, 1)">@{{ labels.delete }}</button>
+                            </div>
+                        </template>
+
+                        <ol v-else-if="playbook.key !== 'nenhum'">
+                            <li v-for="step in labels.playbook.models[playbook.key].steps" :key="step.title" style="margin-top:8px"><strong>@{{ step.title }}</strong>: @{{ step.text }}</li>
+                        </ol>
+
+                        <div class="aia-note">@{{ labels.playbook.rule }}</div>
+
+                        <div class="aia-actions" v-if="canEdit">
+                            <button type="submit" class="aia-btn is-primary" :disabled="busy">@{{ busy ? labels.saving : labels.save }}</button>
+                            <button type="button" class="aia-btn" v-if="playbook.key === 'proprio' && playbook.steps.length < 12" @click="playbook.steps.push({ title: '', text: '' })">@{{ labels.playbook.add }}</button>
+                            <button type="button" class="aia-btn" v-if="playbook.key !== 'proprio' && playbook.key !== 'nenhum'" @click="duplicatePlaybook">@{{ labels.playbook.duplicate }}</button>
+                        </div>
+                    </form>
 
                     <!-- Histórico -->
                     <section class="aia-box" v-if="tab === 'history'">
@@ -420,6 +464,7 @@
                         problem: '',
                         notice: '',
                         settings: {},
+                        playbook: { key: 'nenhum', steps: [] },
                         connection: {},
                         source: {},
                         editing: null,
@@ -445,6 +490,12 @@
                 },
 
                 computed: {
+                    playbookName() {
+                        const key = this.state.agent.playbook;
+
+                        return this.labels.playbook.models[key]?.name || (key === 'proprio' ? this.labels.playbook.own : this.labels.playbook.none);
+                    },
+
                     canListModels() {
                         const agent = this.state.agent;
 
@@ -510,7 +561,31 @@
                         const agent = this.state.agent;
 
                         this.settings = { name: agent.name || '', tone: agent.tone, sells: agent.sells || '', goal: agent.goal || '', never_do: agent.never_do || '', disclose_ai: agent.disclose_ai };
+                        this.playbook = { key: agent.playbook, steps: agent.playbook_steps.map(step => ({ ...step })) };
                         this.connection = { provider: agent.provider, model: agent.model || '', api_key: '' };
+                    },
+
+                    savePlaybook() {
+                        const data = { playbook: this.playbook.key };
+
+                        if (data.playbook === 'proprio') {
+                            data.playbook_steps = this.playbook.steps;
+                        }
+
+                        // A test conversation led by the old steps says nothing about the new ones.
+                        this.send(() => this.$axios.put(this.urls.settings, data), () => {
+                            this.fillForms();
+                            this.chat = [];
+                            this.last = null;
+                        });
+                    },
+
+                    duplicatePlaybook() {
+                        if (this.playbook.steps.length && ! confirm(this.labels.playbook.replace)) {
+                            return;
+                        }
+
+                        this.playbook = { key: 'proprio', steps: this.labels.playbook.models[this.playbook.key].steps.map(step => ({ ...step })) };
                     },
 
                     async send(request, done) {
@@ -661,7 +736,13 @@
                         this.problem = '';
 
                         try {
-                            const { data } = await this.$axios.post(this.urls.test, { message });
+                            // A run without an answer still counts as the customer's turn.
+                            const history = this.chat.flatMap(run => [
+                                { role: 'cliente', text: run.question },
+                                ...(run.answer ? [{ role: 'agente', text: run.answer }] : []),
+                            ]).slice(-20);
+
+                            const { data } = await this.$axios.post(this.urls.test, { message, history });
 
                             this.chat.push(data.run);
                             this.last = data.run;
