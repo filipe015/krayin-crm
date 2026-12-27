@@ -5,6 +5,7 @@ namespace Webkul\Admin\Http\Controllers\Mail;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
@@ -36,11 +37,32 @@ class EmailController extends Controller
     ) {}
 
     /**
+     * Fields the compose / reply / draft forms are allowed to send.
+     *
+     * Server-controlled fields (from, source, user_type, message_id, unique_id,
+     * reference_ids, folders, created_at, ...) are intentionally excluded so the
+     * defaults set by EmailRepository::create() can never be overridden by the client.
+     */
+    protected const ALLOWED_FIELDS = [
+        'reply_to',
+        'cc',
+        'bcc',
+        'subject',
+        'reply',
+        'parent_id',
+        'lead_id',
+        'person_id',
+        'is_draft',
+        'attachments',
+    ];
+
+    /**
      * Display a listing of the resource.
      */
-    public function index(): View|JsonResponse|RedirectResponse
+    public function index(Request $request): View|JsonResponse|RedirectResponse
     {
-        $route = request('route');
+        // Always read the (sanitized) path segment, never the query string / body.
+        $route = $request->route('route');
 
         if (! $route) {
             return redirect()->route('admin.mail.index', ['route' => SupportedFolderEnum::INBOX->value]);
@@ -62,9 +84,10 @@ class EmailController extends Controller
      *
      * @return View
      */
-    public function view()
+    public function view(Request $request)
     {
-        $route = request('route');
+        // Always read the (sanitized) path segment, never the query string / body.
+        $route = $request->route('route');
 
         $email = $this->emailRepository
             ->with([
@@ -78,9 +101,11 @@ class EmailController extends Controller
                 'lead.type',
                 'person',
             ])
-            ->findOrFail(request('id'));
+            ->findOrFail($request->route('id'));
 
-        if ($userIds = bouncer()->getAuthorizedUserIds()) {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
             $results = $this->leadRepository->findWhere([
                 ['id', '=', $email->lead_id],
                 ['user_id', 'IN', $userIds],
@@ -93,6 +118,9 @@ class EmailController extends Controller
 
         if (empty($results->toArray())) {
             unset($email->lead_id);
+
+            // Drop the eager-loaded relation too, otherwise it is still serialized.
+            $email->setRelation('lead', null);
         }
 
         if ($route == SupportedFolderEnum::DRAFT->value) {
@@ -119,7 +147,7 @@ class EmailController extends Controller
 
         Event::dispatch('email.create.before');
 
-        $email = $this->emailRepository->create(request()->all());
+        $email = $this->emailRepository->create(request()->only(self::ALLOWED_FIELDS));
 
         if (! request('is_draft')) {
             try {
@@ -162,13 +190,13 @@ class EmailController extends Controller
     {
         Event::dispatch('email.update.before', $id);
 
-        $data = request()->all();
+        $data = request()->only(self::ALLOWED_FIELDS);
 
         if (! is_null(request('is_draft'))) {
             $data['folders'] = request('is_draft') ? [SupportedFolderEnum::DRAFT->value] : [SupportedFolderEnum::OUTBOX->value];
         }
 
-        $email = $this->emailRepository->update($data, request('id') ?? $id);
+        $email = $this->emailRepository->update($data, $id);
 
         Event::dispatch('email.update.after', $email);
 

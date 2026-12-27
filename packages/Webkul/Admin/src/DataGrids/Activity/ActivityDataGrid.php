@@ -40,7 +40,9 @@ class ActivityDataGrid extends DataGrid
                 }
             })
             ->where(function ($query) {
-                if ($userIds = bouncer()->getAuthorizedUserIds()) {
+                $userIds = bouncer()->getAuthorizedUserIds();
+
+                if ($userIds !== null) {
                     $query->whereIn('activities.user_id', $userIds)
                         ->orWhereIn('activity_participants.user_id', $userIds);
                 }

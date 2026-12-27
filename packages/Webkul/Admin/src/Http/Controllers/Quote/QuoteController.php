@@ -120,6 +120,8 @@ class QuoteController extends Controller
     {
         $quote = $this->quoteRepository->findOrFail($id);
 
+        $this->authorizeQuoteOwner($quote);
+
         $leadId = old('lead_id') ?? optional($quote->leads->first())->id;
 
         $linkedLead = $leadId ? $this->leadRepository->find($leadId) : null;
@@ -141,6 +143,8 @@ class QuoteController extends Controller
     public function update(AttributeForm $request, int $id): RedirectResponse
     {
         $this->additionalValidation();
+
+        $this->authorizeQuoteOwner($this->quoteRepository->findOrFail($id));
 
         Event::dispatch('quote.update.before', $id);
 
@@ -170,9 +174,13 @@ class QuoteController extends Controller
      */
     public function search(): AnonymousResourceCollection
     {
-        $quotes = $this->quoteRepository
-            ->pushCriteria(app(RequestCriteria::class))
-            ->all();
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        $repository = $this->quoteRepository->pushCriteria(app(RequestCriteria::class));
+
+        $quotes = $userIds !== null
+            ? $repository->findWhereIn('user_id', $userIds)
+            : $repository->all();
 
         return QuoteResource::collection($quotes);
     }
@@ -194,7 +202,7 @@ class QuoteController extends Controller
      */
     public function destroy(int $id): JsonResponse
     {
-        $this->quoteRepository->findOrFail($id);
+        $this->authorizeQuoteOwner($this->quoteRepository->findOrFail($id));
 
         try {
             Event::dispatch('quote.delete.before', $id);
@@ -219,6 +227,12 @@ class QuoteController extends Controller
     public function massDestroy(MassDestroyRequest $massDestroyRequest): JsonResponse
     {
         $quotes = $this->quoteRepository->findWhereIn('id', $massDestroyRequest->input('indices'));
+
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
+            $quotes = $quotes->filter(fn ($quote) => in_array($quote->user_id, $userIds));
+        }
 
         try {
             foreach ($quotes as $quotes) {
@@ -246,10 +260,24 @@ class QuoteController extends Controller
     {
         $quote = $this->quoteRepository->findOrFail($id);
 
+        $this->authorizeQuoteOwner($quote);
+
         return $this->downloadPDF(
             view('admin::quotes.pdf', compact('quote'))->render(),
             'Quote_'.$quote->subject.'_'.$quote->created_at->format('d-m-Y')
         );
+    }
+
+    /**
+     * Abort with 403 when the logged user may not see the quote's owner.
+     */
+    private function authorizeQuoteOwner($quote): void
+    {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null && ! in_array($quote->user_id, $userIds)) {
+            abort(403);
+        }
     }
 
     /**

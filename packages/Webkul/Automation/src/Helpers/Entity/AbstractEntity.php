@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use Webkul\Attribute\Repositories\AttributeRepository;
 use Webkul\Automation\Repositories\WebhookRepository;
 use Webkul\Automation\Services\WebhookService;
+use Webkul\Automations\Support\RuleValidator;
 
 abstract class AbstractEntity
 {
@@ -96,9 +97,27 @@ abstract class AbstractEntity
     }
 
     /**
-     * Replace placeholders with values.
+     * Placeholder values are written as HTML (an e-mail body) unless another context is asked for.
      */
-    public function replacePlaceholders(mixed $entity, string $content): string
+    public const CONTEXT_HTML = 'html';
+
+    /** Plain text: an e-mail subject, or a value that is encoded later as a whole (json_encode, http_build_query). */
+    public const CONTEXT_TEXT = 'text';
+
+    /** Inside a JSON string literal of a template written by hand ("name": "{%leads.title%}"). */
+    public const CONTEXT_JSON = 'json';
+
+    /** A part of a URL (path or query). */
+    public const CONTEXT_URL = 'url';
+
+    /** An HTTP header value (no line breaks). */
+    public const CONTEXT_HEADER = 'header';
+
+    /**
+     * Replace placeholders with values, each value encoded for the place it lands in
+     * (a CRM value must never become markup in an e-mail or structure in a webhook).
+     */
+    public function replacePlaceholders(mixed $entity, string $content, string $context = self::CONTEXT_HTML): string
     {
         foreach ($this->getAttributes($this->entityType, []) as $attribute) {
             $value = '';
@@ -166,12 +185,19 @@ abstract class AbstractEntity
                         break;
                     }
 
-                    $value = $entity->{$attribute['id']}['address'].'<br>'
-                             .$entity->{$attribute['id']}['postcode'].'  '.$entity->{$attribute['id']}['city'].'<br>'
-                             .core()->state_name($entity->{$attribute['id']}['state']).'<br>'
-                             .core()->country_name($entity->{$attribute['id']}['country']).'<br>';
+                    $lines = [
+                        $entity->{$attribute['id']}['address'],
+                        $entity->{$attribute['id']}['postcode'].'  '.$entity->{$attribute['id']}['city'],
+                        core()->state_name($entity->{$attribute['id']}['state']),
+                        core()->country_name($entity->{$attribute['id']}['country']),
+                    ];
 
-                    break;
+                    // The line breaks are markup of our own: only the address parts are escaped.
+                    $content = $this->replacePlaceholder($content, $attribute['id'], $context === self::CONTEXT_HTML
+                        ? implode('<br>', array_map(fn ($line) => e((string) $line), $lines)).'<br>'
+                        : $this->encodePlaceholderValue(implode(', ', array_map('strval', $lines)), $context));
+
+                    continue 2;
 
                 case 'date':
                     if ($entity->{$attribute['id']}) {
@@ -201,13 +227,60 @@ abstract class AbstractEntity
                     break;
             }
 
-            $content = strtr($content, [
-                '{%'.$this->entityType.'.'.$attribute['id'].'%}' => $value,
-                '{% '.$this->entityType.'.'.$attribute['id'].' %}' => $value,
-            ]);
+            $content = $this->replacePlaceholder($content, $attribute['id'], $this->encodePlaceholderValue((string) $value, $context));
         }
 
         return $content;
+    }
+
+    /**
+     * Put an already encoded value in place of {%entity.code%} (with or without spaces).
+     */
+    protected function replacePlaceholder(string $content, string $code, string $encoded): string
+    {
+        return strtr($content, [
+            '{%'.$this->entityType.'.'.$code.'%}' => $encoded,
+            '{% '.$this->entityType.'.'.$code.' %}' => $encoded,
+        ]);
+    }
+
+    /**
+     * Encode a raw value for the context it is written into.
+     */
+    protected function encodePlaceholderValue(string $value, string $context): string
+    {
+        return match ($context) {
+            self::CONTEXT_HTML => e($value),
+            self::CONTEXT_JSON => substr((string) json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), 1, -1),
+            self::CONTEXT_URL => rawurlencode($value),
+            self::CONTEXT_HEADER => trim(preg_replace('/[\r\n\0]+/', ' ', $value)),
+            default => $value,
+        };
+    }
+
+    /**
+     * Replace placeholders in every string (keys and values) of a decoded structure, as plain text:
+     * the structure is encoded as a whole afterwards, which escapes whatever the values contain.
+     */
+    protected function replacePlaceholdersIn(mixed $entity, mixed $data, string $context = self::CONTEXT_TEXT): mixed
+    {
+        if (is_string($data)) {
+            return $this->replacePlaceholders($entity, $data, $context);
+        }
+
+        if (! is_array($data)) {
+            return $data;
+        }
+
+        $result = [];
+
+        foreach ($data as $key => $item) {
+            $key = is_string($key) ? $this->replacePlaceholders($entity, $key, $context) : $key;
+
+            $result[$key] = $this->replacePlaceholdersIn($entity, $item, $context);
+        }
+
+        return $result;
     }
 
     /**
@@ -219,12 +292,26 @@ abstract class AbstractEntity
     {
         $webhook = $this->webhookRepository->findOrFail($webhookId);
 
+        // A payload typed as raw JSON is a string template: its placeholders sit inside JSON string
+        // literals, so values are JSON-escaped there. Everything else is a decoded structure whose
+        // placeholders are resolved first and encoded as a whole by json_encode / http_build_query.
+        $payload = is_string($webhook->payload)
+            ? $this->replacePlaceholders($entity, $webhook->payload, $webhook->raw_payload_type === 'json' ? self::CONTEXT_JSON : self::CONTEXT_TEXT)
+            : $this->replacePlaceholdersIn($entity, $webhook->payload);
+
+        $endPoint = $this->replacePlaceholders($entity, (string) $webhook->end_point, self::CONTEXT_URL);
+
+        // Checked again here: a placeholder could have changed the host, and DNS may have changed since the save.
+        if (! RuleValidator::safeUrl($endPoint)) {
+            return;
+        }
+
         $payload = [
             'method' => $webhook->method,
-            'query_params' => $this->replacePlaceholders($entity, json_encode($webhook->query_params)),
-            'end_point' => $this->replacePlaceholders($entity, $webhook->end_point),
-            'payload' => $this->replacePlaceholders($entity, json_encode($webhook->payload)),
-            'headers' => $this->replacePlaceholders($entity, json_encode($webhook->headers)),
+            'query_params' => json_encode($this->replacePlaceholdersIn($entity, $webhook->query_params)),
+            'end_point' => $endPoint,
+            'payload' => json_encode($payload),
+            'headers' => json_encode($this->replacePlaceholdersIn($entity, $webhook->headers, self::CONTEXT_HEADER)),
         ];
 
         $this->webhookService->triggerWebhook($payload);

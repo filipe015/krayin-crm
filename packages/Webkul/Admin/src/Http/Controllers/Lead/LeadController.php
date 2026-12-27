@@ -121,7 +121,9 @@ class LeadController extends Controller
                     'lead_pipeline_stage_id' => $stage->id,
                 ]);
 
-            if ($userIds = bouncer()->getAuthorizedUserIds()) {
+            $userIds = bouncer()->getAuthorizedUserIds();
+
+            if ($userIds !== null) {
                 $query->whereIn('leads.user_id', $userIds);
             }
 
@@ -236,8 +238,14 @@ class LeadController extends Controller
     /**
      * Show the form for editing the specified resource.
      */
-    public function edit(int $id): View
+    public function edit(int $id): View|RedirectResponse
     {
+        $lead = $this->leadRepository->findOrFail($id);
+
+        if (! $this->canAccessLead($lead)) {
+            return redirect()->route('admin.leads.index');
+        }
+
         $attributes = $this->attributeRepository
             ->where('entity_type', 'leads')
             ->where(function ($query) {
@@ -246,8 +254,6 @@ class LeadController extends Controller
             })
             ->orderBy('sort_order', 'asc')
             ->get();
-
-        $lead = $this->leadRepository->findOrFail($id);
 
         return view('admin::leads.edit', compact('lead', 'attributes'));
     }
@@ -259,12 +265,7 @@ class LeadController extends Controller
     {
         $lead = $this->leadRepository->findOrFail($id);
 
-        $userIds = bouncer()->getAuthorizedUserIds();
-
-        if (
-            $userIds
-            && ! in_array($lead->user_id, $userIds)
-        ) {
+        if (! $this->canAccessLead($lead)) {
             return redirect()->route('admin.leads.index');
         }
 
@@ -276,6 +277,14 @@ class LeadController extends Controller
      */
     public function update(LeadForm $request, int $id): RedirectResponse|JsonResponse
     {
+        if (! $this->canAccessLead($this->leadRepository->findOrFail($id))) {
+            if (request()->ajax()) {
+                return $this->forbiddenLeadResponse();
+            }
+
+            return redirect()->route('admin.leads.index');
+        }
+
         Event::dispatch('lead.update.before', $id);
 
         $data = $request->all();
@@ -318,6 +327,10 @@ class LeadController extends Controller
      */
     public function updateAttributes(int $id)
     {
+        if (! $this->canAccessLead($this->leadRepository->findOrFail($id))) {
+            return $this->forbiddenLeadResponse();
+        }
+
         $data = request()->all();
 
         $attributes = $this->attributeRepository->findWhere([
@@ -369,6 +382,10 @@ class LeadController extends Controller
 
         $lead = $this->leadRepository->findOrFail($id);
 
+        if (! $this->canAccessLead($lead)) {
+            return $this->forbiddenLeadResponse();
+        }
+
         $stage = $lead->pipeline->stages()
             ->where('id', request()->input('lead_pipeline_stage_id'))
             ->firstOrFail();
@@ -410,7 +427,9 @@ class LeadController extends Controller
      */
     public function search(): AnonymousResourceCollection
     {
-        if ($userIds = bouncer()->getAuthorizedUserIds()) {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
             $results = $this->leadRepository
                 ->pushCriteria(app(RequestCriteria::class))
                 ->findWhereIn('user_id', $userIds);
@@ -428,7 +447,9 @@ class LeadController extends Controller
      */
     public function destroy(int $id): JsonResponse
     {
-        $this->leadRepository->findOrFail($id);
+        if (! $this->canAccessLead($this->leadRepository->findOrFail($id))) {
+            return $this->forbiddenLeadResponse();
+        }
 
         try {
             Event::dispatch('lead.delete.before', $id);
@@ -452,7 +473,9 @@ class LeadController extends Controller
      */
     public function massUpdate(MassUpdateRequest $massUpdateRequest): JsonResponse
     {
-        $leads = $this->leadRepository->findWhereIn('id', $massUpdateRequest->input('indices'));
+        // Deals outside this user's view (individual/group) are skipped.
+        $leads = $this->leadRepository->findWhereIn('id', $massUpdateRequest->input('indices'))
+            ->filter(fn ($lead) => $this->canAccessLead($lead));
 
         // "lost:<id>" = the lost stage with that standard reason (the datagrid offers one option per reason).
         $value = (string) $massUpdateRequest->input('value');
@@ -514,7 +537,13 @@ class LeadController extends Controller
      */
     public function massDestroy(MassDestroyRequest $massDestroyRequest): JsonResponse
     {
-        $leads = $this->leadRepository->findWhereIn('id', $massDestroyRequest->input('indices'));
+        // Deals outside this user's view (individual/group) are skipped.
+        $leads = $this->leadRepository->findWhereIn('id', $massDestroyRequest->input('indices'))
+            ->filter(fn ($lead) => $this->canAccessLead($lead));
+
+        if ($leads->isEmpty()) {
+            return $this->forbiddenLeadResponse();
+        }
 
         try {
             foreach ($leads as $lead) {
@@ -540,6 +569,10 @@ class LeadController extends Controller
      */
     public function addProduct(int $leadId): JsonResponse
     {
+        if (! $this->canAccessLead($this->leadRepository->findOrFail($leadId))) {
+            return $this->forbiddenLeadResponse();
+        }
+
         $product = $this->productRepository->updateOrCreate(
             [
                 'lead_id' => $leadId,
@@ -565,6 +598,10 @@ class LeadController extends Controller
      */
     public function removeProduct(int $id): JsonResponse
     {
+        if (! $this->canAccessLead($this->leadRepository->findOrFail($id))) {
+            return $this->forbiddenLeadResponse();
+        }
+
         try {
             Event::dispatch('lead.product.delete.before', $id);
 
@@ -583,6 +620,24 @@ class LeadController extends Controller
                 'message' => trans('admin::app.leads.destroy-failed'),
             ]);
         }
+    }
+
+    /**
+     * Whether the logged user may see/act on this deal (individual/group view).
+     * null from the bouncer = no restriction; an array (possibly empty) = only those owners.
+     */
+    private function canAccessLead($lead): bool
+    {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        return $userIds === null || in_array($lead->user_id, $userIds);
+    }
+
+    private function forbiddenLeadResponse(): JsonResponse
+    {
+        return response()->json([
+            'message' => trans('admin::app.errors.401.description'),
+        ], 403);
     }
 
     /**

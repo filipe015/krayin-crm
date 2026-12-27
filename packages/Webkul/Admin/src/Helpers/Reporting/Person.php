@@ -40,9 +40,12 @@ class Person extends AbstractReporting
      */
     public function getTotalPersons($startDate, $endDate): int
     {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
         return $this->personRepository
             ->resetModel()
             ->whereBetween('created_at', [$startDate, $endDate])
+            ->when($userIds !== null, fn ($query) => $query->whereIn('persons.user_id', $userIds))
             ->count();
     }
 
@@ -55,6 +58,8 @@ class Person extends AbstractReporting
     {
         $tablePrefix = DB::getTablePrefix();
 
+        $userIds = bouncer()->getAuthorizedUserIds();
+
         $items = $this->personRepository
             ->resetModel()
             ->leftJoin('leads', 'persons.id', '=', 'leads.person_id')
@@ -62,6 +67,7 @@ class Person extends AbstractReporting
             ->addSelect(DB::raw('SUM('.$tablePrefix.'leads.lead_value) as revenue'))
             ->whereIn('leads.lead_pipeline_id', Pipeline::reportableIds())
             ->whereBetween('leads.closed_at', [$this->startDate, $this->endDate])
+            ->when($userIds !== null, fn ($query) => $query->whereIn('leads.user_id', $userIds))
             ->having(DB::raw('SUM('.$tablePrefix.'leads.lead_value)'), '>', 0)
             ->groupBy('person_id')
             ->orderBy('revenue', 'DESC')

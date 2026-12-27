@@ -3,7 +3,6 @@
 namespace Webkul\Quote\Repositories;
 
 use Illuminate\Container\Container;
-use Illuminate\Support\Str;
 use Webkul\Attribute\Repositories\AttributeRepository;
 use Webkul\Attribute\Repositories\AttributeValueRepository;
 use Webkul\Core\Eloquent\Repository;
@@ -113,9 +112,15 @@ class QuoteRepository extends Repository
 
         $previousItemIds = $quote->items->pluck('id');
 
+        /**
+         * Only ids of items that already belong to this quote may be updated; any other
+         * key (the "item_" prefix of new rows, or an id of another quote's item) is a new item.
+         */
+        $ownedItemIds = $previousItemIds->map(fn ($itemId) => (string) $itemId)->all();
+
         if (isset($data['items'])) {
             foreach ($data['items'] as $itemId => $itemData) {
-                if (Str::contains($itemId, 'item_')) {
+                if (! in_array((string) $itemId, $ownedItemIds, true)) {
                     $this->quoteItemRepository->create(array_merge($itemData, [
                         'quote_id' => $id,
                     ]));
@@ -139,7 +144,9 @@ class QuoteRepository extends Repository
                         $previousItemIds->forget($index);
                     }
 
-                    $this->quoteItemRepository->update($itemData, $itemId);
+                    $this->quoteItemRepository->update(array_merge($itemData, [
+                        'quote_id' => $id,
+                    ]), $itemId);
                 }
             }
         }

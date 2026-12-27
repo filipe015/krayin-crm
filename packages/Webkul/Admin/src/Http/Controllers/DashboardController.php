@@ -73,10 +73,6 @@ class DashboardController extends Controller
         $query = $reporting->leadsQuery($metric, $reporting->getStartDate(), $reporting->getEndDate())
             ->with(['person', 'stage', 'pipeline', 'user']);
 
-        if ($userIds = bouncer()->getAuthorizedUserIds()) {
-            $query->whereIn('leads.user_id', $userIds);
-        }
-
         $leads = $query->orderBy($metric === 'won' ? 'closed_at' : 'created_at', 'desc')->paginate(25)->withQueryString();
 
         return view('admin::dashboard.leads', [

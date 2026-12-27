@@ -90,7 +90,9 @@ class SalesCycle extends AbstractReporting
 
     protected function restrictToAuthorized($query): void
     {
-        if ($userIds = bouncer()->getAuthorizedUserIds()) {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
             $query->whereIn('leads.user_id', $userIds);
         }
     }

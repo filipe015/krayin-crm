@@ -21,7 +21,8 @@
             {!! view_render_event('admin.contacts.persons.view.organization.avatar.after', ['person' => $person]) !!}
 
             <!-- Organization Details -->
-            <div class="flex flex-col gap-1">
+            <!-- v-pre: admin-provided organization data must not be compiled as a Vue template (CSTI). -->
+            <div v-pre class="flex flex-col gap-1">
                 {!! view_render_event('admin.contacts.persons.view.organization.name.before', ['person' => $person]) !!}
 
                 <span class="font-semibold text-brandColor">

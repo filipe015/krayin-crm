@@ -37,7 +37,9 @@ class QuoteDataGrid extends DataGrid
             ->leftJoin('users', 'quotes.user_id', '=', 'users.id')
             ->leftJoin('persons', 'quotes.person_id', '=', 'persons.id');
 
-        if ($userIds = bouncer()->getAuthorizedUserIds()) {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
             $queryBuilder->whereIn('quotes.user_id', $userIds);
         }
 

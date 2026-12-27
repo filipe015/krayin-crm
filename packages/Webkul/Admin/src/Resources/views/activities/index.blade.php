@@ -527,9 +527,9 @@
                             @dragstart.prevent
                             v-tooltip="{
                                 content: `
-                                    <div class='mb-1 font-semibold text-white'>${event.title}</div>
+                                    <div class='mb-1 font-semibold text-white'>${escapeHtml(event.title)}</div>
                                     <div class='mb-1 text-xs text-gray-300'>${formatTime(event.start)} - ${formatTime(event.end)}</div>
-                                    ${event.description ? `<div class='text-xs text-gray-200'>${event.description}</div>` : ''
+                                    ${event.description ? `<div class='text-xs text-gray-200'>${escapeHtml(event.description)}</div>` : ''
                                 }`,
                                 html: true,
                                 placement: 'top',
@@ -1038,6 +1038,21 @@
                         const minutes = String(date.getMinutes()).padStart(2, '0');
 
                         return `${year}-${month}-${day} ${hours}:${minutes}`;
+                    },
+
+                    /**
+                     * Escape a value for safe interpolation into HTML (tooltip content).
+                     *
+                     * @param {*} value
+                     * @return {string}
+                     */
+                    escapeHtml(value) {
+                        return String(value ?? '')
+                            .replace(/&/g, '&amp;')
+                            .replace(/</g, '&lt;')
+                            .replace(/>/g, '&gt;')
+                            .replace(/"/g, '&quot;')
+                            .replace(/'/g, '&#039;');
                     },
 
                     /**

@@ -40,10 +40,17 @@ class Organization extends AbstractReporting
      */
     public function getTotalOrganizations($startDate, $endDate): int
     {
-        return $this->organizationRepository
+        $query = $this->organizationRepository
             ->resetModel()
-            ->whereBetween('created_at', [$startDate, $endDate])
-            ->count();
+            ->whereBetween('created_at', [$startDate, $endDate]);
+
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
+            $query->whereIn('user_id', $userIds);
+        }
+
+        return $query->count();
     }
 
     /**
@@ -55,14 +62,22 @@ class Organization extends AbstractReporting
     {
         $tablePrefix = DB::getTablePrefix();
 
-        $items = $this->organizationRepository
+        $query = $this->organizationRepository
             ->resetModel()
             ->leftJoin('persons', 'organizations.id', '=', 'persons.organization_id')
             ->leftJoin('leads', 'persons.id', '=', 'leads.person_id')
             ->select('*', 'persons.id as id')
             ->addSelect(DB::raw('SUM('.$tablePrefix.'leads.lead_value) as revenue'))
             ->whereIn('leads.lead_pipeline_id', Pipeline::reportableIds())
-            ->whereBetween('leads.closed_at', [$this->startDate, $this->endDate])
+            ->whereBetween('leads.closed_at', [$this->startDate, $this->endDate]);
+
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
+            $query->whereIn('leads.user_id', $userIds);
+        }
+
+        $items = $query
             ->having(DB::raw('SUM('.$tablePrefix.'leads.lead_value)'), '>', 0)
             ->groupBy('organization_id')
             ->orderBy('revenue', 'DESC')

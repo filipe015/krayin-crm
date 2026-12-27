@@ -21,9 +21,11 @@ class TagController extends Controller
      */
     public function attach(int $id): JsonResponse
     {
-        Event::dispatch('persons.tag.create.before', $id);
+        $person = $this->personRepository->findOrFail($id);
 
-        $person = $this->personRepository->find($id);
+        $this->abortIfNotAuthorized($person);
+
+        Event::dispatch('persons.tag.create.before', $id);
 
         if (! $person->tags->contains(request()->input('tag_id'))) {
             $person->tags()->attach(request()->input('tag_id'));
@@ -41,9 +43,11 @@ class TagController extends Controller
      */
     public function detach(int $personId): JsonResponse
     {
-        Event::dispatch('persons.tag.delete.before', $personId);
+        $person = $this->personRepository->findOrFail($personId);
 
-        $person = $this->personRepository->find($personId);
+        $this->abortIfNotAuthorized($person);
+
+        Event::dispatch('persons.tag.delete.before', $personId);
 
         $person->tags()->detach(request()->input('tag_id'));
 
@@ -52,5 +56,17 @@ class TagController extends Controller
         return response()->json([
             'message' => trans('admin::app.contacts.persons.view.tags.destroy-success'),
         ]);
+    }
+
+    /**
+     * Aborts with a 403 unless the person's owner is within the authorized user ids.
+     *
+     * @return void
+     */
+    protected function abortIfNotAuthorized($person)
+    {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        abort_if($userIds !== null && ! in_array($person->user_id, $userIds), 403);
     }
 }

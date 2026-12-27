@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Webkul\Activity\Repositories\ActivityRepository;
 use Webkul\Admin\Http\Controllers\Controller;
 use Webkul\Admin\Http\Resources\ActivityResource;
+use Webkul\Contact\Repositories\PersonRepository;
 use Webkul\Email\Repositories\AttachmentRepository;
 use Webkul\Email\Repositories\EmailRepository;
 
@@ -20,7 +21,8 @@ class ActivityController extends Controller
     public function __construct(
         protected ActivityRepository $activityRepository,
         protected EmailRepository $emailRepository,
-        protected AttachmentRepository $attachmentRepository
+        protected AttachmentRepository $attachmentRepository,
+        protected PersonRepository $personRepository
     ) {}
 
     /**
@@ -31,6 +33,18 @@ class ActivityController extends Controller
      */
     public function index($id)
     {
+        $person = $this->personRepository->findOrFail($id);
+
+        // The timeline (activities, emails and attachments) follows the person's owner scope.
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if (
+            $userIds !== null
+            && ! in_array($person->user_id, $userIds)
+        ) {
+            abort(403);
+        }
+
         $activities = $this->activityRepository
             ->leftJoin('person_activities', 'activities.id', '=', 'person_activities.activity_id')
             ->where('person_activities.person_id', $id)

@@ -4,7 +4,7 @@ return [
     [
         'key' => 'dashboard',
         'name' => 'admin::app.layouts.dashboard',
-        'route' => 'admin.dashboard.index',
+        'route' => ['admin.dashboard.index', 'admin.dashboard.stats'],
         'sort' => 1,
     ], [
         'key' => 'leads',

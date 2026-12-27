@@ -24,9 +24,11 @@ class TagController extends Controller
      */
     public function attach($id)
     {
-        Event::dispatch('leads.tag.create.before', $id);
+        $lead = $this->leadRepository->findOrFail($id);
 
-        $lead = $this->leadRepository->find($id);
+        $this->abortIfNotAuthorized($lead);
+
+        Event::dispatch('leads.tag.create.before', $id);
 
         if (! $lead->tags->contains(request()->input('tag_id'))) {
             $lead->tags()->attach(request()->input('tag_id'));
@@ -47,9 +49,11 @@ class TagController extends Controller
      */
     public function detach($leadId)
     {
-        Event::dispatch('leads.tag.delete.before', $leadId);
+        $lead = $this->leadRepository->findOrFail($leadId);
 
-        $lead = $this->leadRepository->find($leadId);
+        $this->abortIfNotAuthorized($lead);
+
+        Event::dispatch('leads.tag.delete.before', $leadId);
 
         $lead->tags()->detach(request()->input('tag_id'));
 
@@ -58,5 +62,17 @@ class TagController extends Controller
         return response()->json([
             'message' => trans('admin::app.leads.view.tags.destroy-success'),
         ]);
+    }
+
+    /**
+     * Aborts with a 403 unless the lead's owner is within the authorized user ids.
+     *
+     * @return void
+     */
+    protected function abortIfNotAuthorized($lead)
+    {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        abort_if($userIds !== null && ! in_array($lead->user_id, $userIds), 403);
     }
 }

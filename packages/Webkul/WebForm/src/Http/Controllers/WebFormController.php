@@ -48,6 +48,27 @@ class WebFormController extends Controller
      */
     public function formStore(int $id): JsonResponse
     {
+        $webForm = $this->webFormRepository->findOrFail($id);
+
+        /**
+         * Only accept the fields this web form actually declares (plus the
+         * person's identity fields). Anything else sent by the anonymous
+         * visitor (user_id, organization_id, closed_at, products, id, ...)
+         * is discarded before it reaches validation or mass assignment.
+         */
+        $leadsInput = $this->filterFormInput($webForm, 'leads', request('leads'));
+
+        $personsInput = $this->filterFormInput($webForm, 'persons', request('persons'), [
+            'name',
+            'emails',
+            'contact_numbers',
+        ]);
+
+        request()->merge([
+            'leads' => $leadsInput,
+            'persons' => $personsInput,
+        ]);
+
         $person = null;
 
         $email = request('persons.emails.0.value');
@@ -68,23 +89,23 @@ class WebFormController extends Controller
         }
 
         if ($person) {
-            request()->request->add(['persons' => array_merge(request('persons'), ['id' => $person->id])]);
+            $personsInput['id'] = $person->id;
+
+            request()->merge(['persons' => $personsInput]);
         }
 
         app(WebForm::class);
-
-        $webForm = $this->webFormRepository->findOrFail($id);
 
         if ($webForm->create_lead) {
             request()->request->add(['entity_type' => 'leads']);
 
             Event::dispatch('lead.create.before');
 
-            $data = request('leads');
+            $data = $leadsInput;
 
             $data['entity_type'] = 'leads';
 
-            $data['person'] = request('persons');
+            $data['person'] = $personsInput;
 
             $data['status'] = 1;
 
@@ -96,11 +117,11 @@ class WebFormController extends Controller
 
             $data['lead_pipeline_stage_id'] = $stage->id;
 
-            $data['title'] = request('leads.title') ?: 'Lead From Web Form';
+            $data['title'] = ($leadsInput['title'] ?? null) ?: 'Lead From Web Form';
 
-            $data['lead_value'] = request('leads.lead_value') ?: 0;
+            $data['lead_value'] = ($leadsInput['lead_value'] ?? null) ?: 0;
 
-            if (! request('leads.lead_source_id')) {
+            if (empty($leadsInput['lead_source_id'])) {
                 $source = $this->sourceRepository->findOneByField('name', 'Web Form');
 
                 if (! $source) {
@@ -110,7 +131,7 @@ class WebFormController extends Controller
                 $data['lead_source_id'] = $source->id;
             }
 
-            $data['lead_type_id'] = request('leads.lead_type_id') ?: $this->typeRepository->first()->id;
+            $data['lead_type_id'] = ($leadsInput['lead_type_id'] ?? null) ?: $this->typeRepository->first()->id;
 
             $lead = $this->leadRepository->create($data);
 
@@ -119,7 +140,7 @@ class WebFormController extends Controller
             if (! $person) {
                 Event::dispatch('contacts.person.create.before');
 
-                $data = request('persons');
+                $data = $personsInput;
 
                 request()->request->add(['entity_type' => 'persons']);
 
@@ -140,6 +161,30 @@ class WebFormController extends Controller
                 'redirect' => $webForm->submit_success_content,
             ], 301);
         }
+    }
+
+    /**
+     * Keep only the keys of the submitted entity data that correspond to an
+     * attribute declared on the given web form (for that entity type), plus
+     * any explicitly allowed extra keys.
+     */
+    protected function filterFormInput($webForm, string $entityType, $input, array $extraAllowed = []): array
+    {
+        if (! is_array($input)) {
+            return [];
+        }
+
+        $allowed = $webForm->attributes()
+            ->with('attribute')
+            ->get()
+            ->pluck('attribute')
+            ->filter(fn ($attribute) => $attribute && $attribute->entity_type === $entityType)
+            ->pluck('code')
+            ->merge($extraAllowed)
+            ->unique()
+            ->all();
+
+        return array_intersect_key($input, array_flip($allowed));
     }
 
     /**

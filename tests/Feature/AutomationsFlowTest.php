@@ -10,6 +10,7 @@ use Webkul\Automations\Support\AutomationContext;
 use Webkul\Automations\Support\Engine;
 use Webkul\Automations\Support\FlowConverter;
 use Webkul\Automations\Support\FlowValidator;
+use Webkul\Automations\Support\RuleValidator;
 use Webkul\Lead\Models\Lead;
 use Webkul\Lead\Models\Pipeline;
 use Webkul\User\Models\User;
@@ -21,6 +22,8 @@ uses(DatabaseTransactions::class);
  * validação do grafo, a conversão das regras antigas (com equivalência) e a tela/API.
  */
 beforeEach(function () {
+    // No DNS in tests: *.example.com stands for a public host.
+    RuleValidator::$resolveUsing = fn (string $host) => str_ends_with($host, 'example.com') ? ['93.184.215.14'] : [];
     config(['automations.enabled' => true, 'automations.max_depth' => 3, 'automations.max_nodes' => 30]);
     app()->setLocale('pt_BR');
     AutomationContext::reset();

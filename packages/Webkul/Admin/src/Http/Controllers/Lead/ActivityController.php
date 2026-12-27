@@ -9,6 +9,7 @@ use Webkul\Admin\Http\Controllers\Controller;
 use Webkul\Admin\Http\Resources\ActivityResource;
 use Webkul\Email\Repositories\AttachmentRepository;
 use Webkul\Email\Repositories\EmailRepository;
+use Webkul\Lead\Repositories\LeadRepository;
 
 class ActivityController extends Controller
 {
@@ -20,7 +21,8 @@ class ActivityController extends Controller
     public function __construct(
         protected ActivityRepository $activityRepository,
         protected EmailRepository $emailRepository,
-        protected AttachmentRepository $attachmentRepository
+        protected AttachmentRepository $attachmentRepository,
+        protected LeadRepository $leadRepository
     ) {}
 
     /**
@@ -31,6 +33,12 @@ class ActivityController extends Controller
      */
     public function index($id)
     {
+        $lead = $this->leadRepository->findOrFail($id);
+
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        abort_if($userIds !== null && ! in_array($lead->user_id, $userIds), 403);
+
         $activities = $this->activityRepository
             ->leftJoin('lead_activities', 'activities.id', '=', 'lead_activities.activity_id')
             ->where('lead_activities.lead_id', $id)

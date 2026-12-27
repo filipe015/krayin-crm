@@ -10,7 +10,18 @@ use Webkul\Automations\Support\TriggerMatcher;
 /*
  * The pure parts of the automations: loop context, trigger matching, URL and WhatsApp destination checks.
  */
-beforeEach(fn () => AutomationContext::reset());
+beforeEach(function () {
+    AutomationContext::reset();
+
+    // No DNS in tests: *.example.com stands for a public host, internal.example.net for a name that
+    // resolves to the private network (a Docker service name, for instance).
+    RuleValidator::$resolveUsing = fn (string $host) => match (true) {
+        str_ends_with($host, 'example.com') => ['93.184.215.14'],
+        $host === 'internal.example.net' => ['10.0.0.7'],
+        $host === 'mixed.example.net' => ['93.184.215.14', '::1'],
+        default => [],
+    };
+});
 
 it('stacks the automation context and restores it after a nested run', function () {
     expect(AutomationContext::active())->toBeFalse()->and(AutomationContext::depth())->toBe(0);
@@ -69,6 +80,19 @@ it('accepts only public http(s) webhook URLs', function () {
         ->and(RuleValidator::safeUrl('http://[::1]/x'))->toBeFalse()
         ->and(RuleValidator::safeUrl('file:///etc/passwd'))->toBeFalse()
         ->and(RuleValidator::safeUrl('https://a:b@example.com'))->toBeFalse();
+});
+
+it('refuses webhook hosts that resolve to, or are another spelling of, an internal address', function () {
+    expect(RuleValidator::safeUrl('http://2130706433/x'))->toBeFalse()
+        ->and(RuleValidator::safeUrl('http://0x7f000001/x'))->toBeFalse()
+        ->and(RuleValidator::safeUrl('http://127.1/x'))->toBeFalse()
+        ->and(RuleValidator::safeUrl('http://0177.0.0.1/x'))->toBeFalse()
+        ->and(RuleValidator::safeUrl('http://localhost./x'))->toBeFalse()
+        ->and(RuleValidator::safeUrl('http://[::ffff:127.0.0.1]/x'))->toBeFalse()
+        ->and(RuleValidator::safeUrl('http://100.64.1.1/x'))->toBeFalse()
+        ->and(RuleValidator::safeUrl('http://internal.example.net/x'))->toBeFalse()
+        ->and(RuleValidator::safeUrl('http://mixed.example.net/x'))->toBeFalse()
+        ->and(RuleValidator::safeUrl('http://does-not-resolve.example.org/x'))->toBeFalse();
 });
 
 it('turns numbers and groups into WhatsApp chat ids', function () {

@@ -3,6 +3,8 @@
 namespace Webkul\Admin\Helpers\Reporting;
 
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Webkul\Lead\Models\Pipeline;
@@ -155,14 +157,32 @@ class Lead extends AbstractReporting
         $query = $this->leadRepository->resetModel();
 
         if ($metric === 'won') {
-            return $query
+            return $this->scopeToAuthorizedOwners($query
                 ->whereIn('lead_pipeline_stage_id', $this->wonStageIds)
-                ->whereBetween('closed_at', [$startDate, $endDate]);
+                ->whereBetween('closed_at', [$startDate, $endDate]));
         }
 
-        return $query
+        return $this->scopeToAuthorizedOwners($query
             ->whereIn('lead_pipeline_stage_id', $this->allStageIds)
-            ->whereBetween('created_at', [$startDate, $endDate]);
+            ->whereBetween('created_at', [$startDate, $endDate]));
+    }
+
+    /**
+     * Restricts a leads query to the owners the logged user may see (view permission
+     * "individual"/"group"). null = no restriction; an empty list matches nothing.
+     *
+     * @param  Builder|JoinClause  $query
+     * @return mixed
+     */
+    protected function scopeToAuthorizedOwners($query)
+    {
+        $userIds = bouncer()->getAuthorizedUserIds();
+
+        if ($userIds !== null) {
+            $query->whereIn('leads.user_id', $userIds);
+        }
+
+        return $query;
     }
 
     /**
@@ -215,10 +235,10 @@ class Lead extends AbstractReporting
      */
     public function getTotalLeadValue($startDate, $endDate): float
     {
-        return $this->leadRepository
+        return $this->scopeToAuthorizedOwners($this->leadRepository
             ->resetModel()
             ->whereIn('lead_pipeline_stage_id', $this->allStageIds)
-            ->whereBetween('created_at', [$startDate, $endDate])
+            ->whereBetween('created_at', [$startDate, $endDate]))
             ->sum('lead_value');
     }
 
@@ -294,10 +314,10 @@ class Lead extends AbstractReporting
      */
     public function getTotalWonLeadValue($startDate, $endDate): ?float
     {
-        return $this->leadRepository
+        return $this->scopeToAuthorizedOwners($this->leadRepository
             ->resetModel()
             ->whereIn('lead_pipeline_stage_id', $this->wonStageIds)
-            ->whereBetween('closed_at', [$startDate, $endDate])
+            ->whereBetween('closed_at', [$startDate, $endDate]))
             ->sum('lead_value');
     }
 
@@ -366,10 +386,10 @@ class Lead extends AbstractReporting
      */
     public function getTotalLostLeadValue($startDate, $endDate): ?float
     {
-        return $this->leadRepository
+        return $this->scopeToAuthorizedOwners($this->leadRepository
             ->resetModel()
             ->whereIn('lead_pipeline_stage_id', $this->lostStageIds)
-            ->whereBetween('closed_at', [$startDate, $endDate])
+            ->whereBetween('closed_at', [$startDate, $endDate]))
             ->sum('lead_value');
     }
 
@@ -378,7 +398,7 @@ class Lead extends AbstractReporting
      */
     public function getTotalWonLeadValueBySources()
     {
-        return $this->leadRepository
+        return $this->scopeToAuthorizedOwners($this->leadRepository
             ->resetModel()
             ->select(
                 'lead_sources.name',
@@ -386,7 +406,7 @@ class Lead extends AbstractReporting
             )
             ->leftJoin('lead_sources', 'leads.lead_source_id', '=', 'lead_sources.id')
             ->whereIn('lead_pipeline_stage_id', $this->wonStageIds)
-            ->whereBetween('leads.closed_at', [$this->startDate, $this->endDate])
+            ->whereBetween('leads.closed_at', [$this->startDate, $this->endDate]))
             ->groupBy('lead_source_id')
             ->get();
     }
@@ -396,7 +416,7 @@ class Lead extends AbstractReporting
      */
     public function getTotalWonLeadValueByTypes()
     {
-        return $this->leadRepository
+        return $this->scopeToAuthorizedOwners($this->leadRepository
             ->resetModel()
             ->select(
                 'lead_types.name',
@@ -404,7 +424,7 @@ class Lead extends AbstractReporting
             )
             ->leftJoin('lead_types', 'leads.lead_type_id', '=', 'lead_types.id')
             ->whereIn('lead_pipeline_stage_id', $this->wonStageIds)
-            ->whereBetween('leads.closed_at', [$this->startDate, $this->endDate])
+            ->whereBetween('leads.closed_at', [$this->startDate, $this->endDate]))
             ->groupBy('lead_type_id')
             ->get();
     }
@@ -424,6 +444,9 @@ class Lead extends AbstractReporting
             ->leftJoin('leads', function ($join) {
                 $join->on('leads.lead_pipeline_stage_id', '=', 'lead_pipeline_stages.id')
                     ->whereBetween('leads.created_at', [$this->startDate, $this->endDate]);
+
+                // Owner scope inside the join, so stages without visible leads still show up with 0.
+                $this->scopeToAuthorizedOwners($join);
             })
             ->whereNotIn('lead_pipeline_stages.id', $this->lostStageIds)
             ->whereIn('lead_pipeline_stages.id', $this->allStageIds)
@@ -461,7 +484,9 @@ class Lead extends AbstractReporting
                 DB::raw('SUM('.\DB::getTablePrefix()."$valueColumn) AS total")
             )
             ->whereIn('lead_pipeline_stage_id', $this->stageIds)
-            ->whereBetween($dateColumn, [$startDate, $endDate])
+            ->whereBetween($dateColumn, [$startDate, $endDate]);
+
+        $query = $this->scopeToAuthorizedOwners($query)
             ->groupBy(DB::raw($groupColumn))
             ->orderBy(DB::raw($groupColumn));
 
