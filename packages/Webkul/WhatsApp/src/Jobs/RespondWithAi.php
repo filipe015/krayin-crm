@@ -68,7 +68,7 @@ class RespondWithAi implements ShouldQueue
             return;
         }
 
-        $run = AiAgentClient::decide($agent, $text, $history);
+        $run = AiAgentClient::decide($agent, $text, $history, AiAgentClient::ddd($conversation->contact_phone));
 
         $agent->runs()->create(['question' => mb_substr($text, 0, 1000), 'conversation_id' => $conversation->id, 'message_id' => $message->id] + $run);
 

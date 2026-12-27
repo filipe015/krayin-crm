@@ -768,3 +768,33 @@ it('only turns on with the connection, the personality and a job queue', functio
 
     expect(AiAgent::query()->where('whatsapp_session_id', $session)->firstOrFail()->activated_at)->not->toBeNull();
 });
+
+it('tells the model only the area code of the contact', function () {
+    expect(AiAgentClient::ddd('5561900000000'))->toBe('61')
+        ->and(AiAgentClient::ddd('556190000000'))->toBe('61')
+        ->and(AiAgentClient::ddd('12025550100'))->toBeNull()
+        ->and(AiAgentClient::ddd(null))->toBeNull();
+
+    $session = aiSession();
+    aiAgent($session);
+    $this->actingAs(aiUser(['ai-agent', 'ai-agent.edit']), 'user');
+    aiReply(['acao' => 'responder', 'resposta' => 'Certo.', 'motivo' => 'ok']);
+    $url = route('admin.ai-agent.test', ['number' => $session]);
+
+    $this->postJson($url, ['message' => 'Oi', 'ddd' => '11'])->assertOk();
+    $this->postJson($url, ['message' => 'Oi', 'ddd' => '5561'])->assertJsonValidationErrors('ddd');
+
+    Http::assertSent(fn (Request $request) => str_contains($request['messages'][0]['content'], '"ddd": "11"'));
+});
+
+it('collects what the playbook asks before handing a booking over, only with a playbook', function (string $playbook, bool $collects) {
+    $session = aiSession();
+    aiAgent($session, ['playbook' => $playbook]);
+    $this->actingAs(aiUser(['ai-agent', 'ai-agent.edit']), 'user');
+    aiReply(['acao' => 'responder', 'resposta' => 'Certo.', 'motivo' => 'ok']);
+
+    $this->postJson(route('admin.ai-agent.test', ['number' => $session]), ['message' => 'Quero agendar'])->assertOk();
+
+    Http::assertSent(fn (Request $request) => str_contains($request['messages'][0]['content'], 'colete-os com "responder"') === $collects
+        && ! str_contains($request['messages'][0]['content'], '"contato"'));
+})->with([['spin', true], ['nenhum', false]]);

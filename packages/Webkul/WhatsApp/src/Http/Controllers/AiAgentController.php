@@ -185,12 +185,13 @@ class AiAgentController extends Controller
             'history' => ['sometimes', 'array', 'max:'.self::HISTORY_LIMIT],
             'history.*.role' => ['required', Rule::in(['cliente', 'agente'])],
             'history.*.text' => ['required', 'string', 'max:2000'],
+            'ddd' => ['sometimes', 'nullable', 'digits:2'],
         ]);
         $agent = $this->agent($this->session($number));
 
         abort_unless($agent->exists && $agent->hasConnection(), 422, trans('whatsapp::app.ai_agent.test.not_connected'));
 
-        $run = $agent->runs()->create(['question' => $data['message']] + AiAgentClient::decide($agent, $data['message'], $data['history'] ?? []));
+        $run = $agent->runs()->create(['question' => $data['message']] + AiAgentClient::decide($agent, $data['message'], $data['history'] ?? [], $data['ddd'] ?? null));
 
         return response()->json(['run' => $this->presentRun($run), 'state' => $this->state($agent)]);
     }
