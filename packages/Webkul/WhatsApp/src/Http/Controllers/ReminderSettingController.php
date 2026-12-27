@@ -35,7 +35,9 @@ class ReminderSettingController extends Controller
                 'template_language' => $settings->template_language,
                 'variables'         => array_values((array) ($settings->variables ?? [])),
                 'offsets'           => array_map('intval', (array) ($settings->offsets ?? [])),
+                'session_id'        => $this->session()?->id,
             ],
+            'numbers'        => $this->numbers()->map(fn (Session $number) => ['id' => $number->id, 'name' => $number->name])->values(),
             'stages' => $pipelines->flatMap(fn ($pipeline) => $pipeline->stages->map(fn ($stage) => [
                 'id'   => $stage->id,
                 'name' => $several ? $pipeline->name.' · '.$stage->name : $stage->name,
@@ -50,9 +52,9 @@ class ReminderSettingController extends Controller
     /**
      * The approved templates the reminders can use (the ones the Inbox can fill and send).
      */
-    public function templates(): JsonResponse
+    public function templates(Request $request): JsonResponse
     {
-        $session = $this->session();
+        $session = $this->session($request->integer('session_id') ?: null);
 
         if ($session === null) {
             return response()->json(['data' => [], 'message' => trans('whatsapp::app.connections.reminder_no_number')], 200);
@@ -84,6 +86,7 @@ class ReminderSettingController extends Controller
     {
         $data = $request->validate([
             'enabled'           => ['required', 'boolean'],
+            'session_id'        => ['nullable', 'integer', Rule::in($this->numbers()->pluck('id')->all())],
             'stage_id'          => ['nullable', 'integer', 'exists:lead_pipeline_stages,id'],
             'keep_stage_ids'    => ['nullable', 'array', 'max:30'],
             'keep_stage_ids.*'  => ['integer', 'exists:lead_pipeline_stages,id'],
@@ -105,6 +108,7 @@ class ReminderSettingController extends Controller
         $settings = ReminderSetting::query()->first() ?? new ReminderSetting;
 
         $settings->fill([
+            'session_id'        => $data['session_id'] ?? $settings->session_id,
             'enabled'           => $data['enabled'],
             'stage_id'          => $data['stage_id'] ?? null,
             'keep_stage_ids'    => array_values(array_unique(array_map('intval', $data['keep_stage_ids'] ?? []))),
@@ -126,7 +130,7 @@ class ReminderSettingController extends Controller
      */
     private function assertVariablesFit(array $data): void
     {
-        $session = $this->session();
+        $session = $this->session($data['session_id'] ?? null);
 
         if ($session === null) {
             return;
@@ -145,15 +149,21 @@ class ReminderSettingController extends Controller
         abort_if($mapped !== $template['variables'] && count($data['variables'] ?? []) !== $template['variables'], 422, trans('whatsapp::app.connections.reminder_variables'));
     }
 
-    private function session(): ?Session
+    /**
+     * The number asked for, else the saved one, else the first official number.
+     */
+    private function session(?int $id = null): ?Session
     {
-        $setting = ReminderSetting::query()->first();
+        $id ??= ReminderSetting::query()->first()?->session_id;
 
-        return Session::query()
-            ->where('channel', 'cloud')
-            ->where('status', 'WORKING')
-            ->when($setting?->session_id, fn ($query) => $query->whereKey($setting->session_id))
-            ->orderBy('id')
-            ->first();
+        return $this->numbers()->when($id, fn ($numbers) => $numbers->where('id', $id))->first();
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, Session>
+     */
+    private function numbers()
+    {
+        return Session::query()->where('channel', 'cloud')->where('status', 'WORKING')->orderBy('id')->get();
     }
 }

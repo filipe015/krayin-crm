@@ -72,7 +72,8 @@
 
                 <label v-if="numbers.length > 1" class="wa-tpl-actions wa-tpl-muted">
                     @{{ labels.number }}
-                    <select v-model="sessionId" @change="load()">
+                    <select v-model="sessionId" @change="changeNumber">
+                        <option :value="null">@{{ labels.pick_number }}</option>
                         <option v-for="number in numbers" :key="number.id" :value="number.id">@{{ number.name }}@{{ number.phone ? ' (+' + number.phone + ')' : '' }}</option>
                     </select>
                 </label>
@@ -159,7 +160,36 @@
                 </form>
 
                 <div v-if="loading" class="wa-tpl-muted">@{{ labels.loading }}</div>
+                <div v-else-if="numbers.length && ! sessionId" class="wa-tpl-card wa-tpl-muted">@{{ labels.pick_first }}</div>
                 <div v-else-if="numbers.length && ! templates.length && ! error" class="wa-tpl-muted">@{{ labels.empty }}</div>
+
+                <div v-if="! loading && sessionId && numbers.length > 1" class="wa-tpl-card">
+                    <label class="wa-tpl-actions wa-tpl-muted">
+                        @{{ labels.copy_from }}
+                        <select v-model="fromId" :disabled="busy" @change="loadSource">
+                            <option :value="null">@{{ labels.pick_number }}</option>
+                            <option v-for="number in numbers.filter(item => item.id !== sessionId)" :key="number.id" :value="number.id">@{{ number.name }}</option>
+                        </select>
+                    </label>
+
+                    <template v-if="fromId && ! loadingSource">
+                        <span v-if="! copyable.length" class="wa-tpl-muted">@{{ labels.copy_nothing }}</span>
+
+                        <template v-else>
+                            <span class="wa-tpl-muted">@{{ labels.copy_help }}</span>
+                            <label v-for="template in copyable" :key="keyOf(template)" class="wa-tpl-actions">
+                                <input type="checkbox" v-model="picked" :value="keyOf(template)" :disabled="busy">
+                                @{{ template.name }} <span class="wa-tpl-muted">@{{ template.language }}</span>
+                            </label>
+                            <div class="wa-tpl-actions">
+                                <button type="button" class="wa-tpl-btn" :disabled="busy" @click="picked = picked.length === copyable.length ? [] : copyable.map(keyOf)">@{{ labels.copy_all }}</button>
+                                <button type="button" class="wa-tpl-btn is-primary" :disabled="busy || ! picked.length" @click="copy">@{{ labels.copy_send }} (@{{ picked.length }})</button>
+                            </div>
+                        </template>
+                    </template>
+
+                    <div v-if="loadingSource" class="wa-tpl-muted">@{{ labels.loading }}</div>
+                </div>
 
                 <div v-for="template in templates" :key="template.id || (template.name + template.language)" class="wa-tpl-card">
                     <div class="wa-tpl-head">
@@ -240,6 +270,10 @@
                         numbers: [],
                         sessionId: null,
                         templates: [],
+                        fromId: null,
+                        source: [],
+                        picked: [],
+                        loadingSource: false,
                         form: null,
                         editing: null,
                         mapForm: { sel: [], txt: [] },
@@ -255,6 +289,13 @@
                 },
 
                 computed: {
+                    // Approved in the other account and not yet in this one; media and dynamic buttons stay out.
+                    copyable() {
+                        const here = this.templates.map(this.keyOf);
+
+                        return this.source.filter(item => item.status === 'APPROVED' && item.supported && ! here.includes(this.keyOf(item)));
+                    },
+
                     variableCount() {
                         const found = [...(this.form ? this.form.body : '').matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map(match => Number(match[1]));
 
@@ -300,6 +341,66 @@
                         } finally {
                             this.loading = false;
                         }
+                    },
+
+                    async changeNumber() {
+                        this.form = null;
+                        this.editing = null;
+                        this.success = null;
+                        this.templates = [];
+                        this.fromId = null;
+                        this.source = [];
+                        this.picked = [];
+
+                        await this.load();
+                    },
+
+                    async loadSource() {
+                        this.source = [];
+                        this.picked = [];
+                        this.error = null;
+
+                        if (! this.fromId) {
+                            return;
+                        }
+
+                        this.loadingSource = true;
+
+                        try {
+                            const { data } = await this.$axios.get(this.urls.list, { params: { session_id: this.fromId } });
+
+                            this.source = data.data || [];
+                        } catch (error) {
+                            this.error = this.message(error);
+                        } finally {
+                            this.loadingSource = false;
+                        }
+                    },
+
+                    async copy() {
+                        const chosen = this.copyable.filter(item => this.picked.includes(this.keyOf(item)));
+                        const failed = [];
+
+                        this.busy = true;
+                        this.error = null;
+                        this.success = null;
+
+                        for (const template of chosen) {
+                            try {
+                                await this.$axios.post(this.urls.copy, { from_session_id: this.fromId, session_id: this.sessionId, name: template.name, language: template.language });
+                            } catch (error) {
+                                failed.push(template.name + ': ' + this.message(error));
+                            }
+                        }
+
+                        this.picked = [];
+                        await this.load();
+
+                        const sent = chosen.length - failed.length;
+
+                        this.success = sent ? this.labels.copied.replace(':count', sent) : null;
+                        this.error = failed.length ? failed.join(' | ') : this.error;
+                        this.busy = false;
                     },
 
                     apply(data) {
@@ -366,7 +467,7 @@
                         this.success = null;
 
                         try {
-                            await this.$axios.put(this.urls.mapping, { name: template.name, language: template.language, sources });
+                            await this.$axios.put(this.urls.mapping, { session_id: this.sessionId, name: template.name, language: template.language, sources });
 
                             template.sources = sources;
                             this.editing = null;

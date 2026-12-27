@@ -75,4 +75,5 @@ Route::get('templates/list', [TemplateController::class, 'list'])->name('admin.w
 Route::post('templates', [TemplateController::class, 'store'])->name('admin.whatsapp.templates.store');
 Route::put('templates', [TemplateController::class, 'update'])->name('admin.whatsapp.templates.update');
 Route::delete('templates', [TemplateController::class, 'destroy'])->name('admin.whatsapp.templates.destroy');
+Route::post('templates/copy', [TemplateController::class, 'copy'])->name('admin.whatsapp.templates.copy');
 Route::put('templates/mapping', [TemplateController::class, 'mapping'])->name('admin.whatsapp.templates.mapping');
