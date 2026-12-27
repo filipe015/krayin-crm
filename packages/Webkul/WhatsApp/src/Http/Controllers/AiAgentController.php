@@ -27,6 +27,9 @@ class AiAgentController extends Controller
 
     private const SOURCE_LIMIT = 10000;
 
+    /** Earlier turns of the test conversation sent with a message. */
+    private const HISTORY_LIMIT = 20;
+
     private const MODEL_RULE = 'regex:/^[A-Za-z0-9._:\/\-]{1,100}$/';
 
     private const KEY_RULE = 'regex:/^[\x21-\x7E]{20,300}$/';
@@ -66,6 +69,10 @@ class AiAgentController extends Controller
             'goal' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'never_do' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'disclose_ai' => ['sometimes', 'required', 'boolean'],
+            'playbook' => ['sometimes', 'required', Rule::in(AiAgent::PLAYBOOKS)],
+            'playbook_steps' => ['sometimes', 'nullable', 'array', 'max:12'],
+            'playbook_steps.*.title' => ['required', 'string', 'max:80'],
+            'playbook_steps.*.text' => ['required', 'string', 'max:500'],
         ], [
             'mode.in' => trans('whatsapp::app.ai_agent.overview.mode_soon'),
         ]);
@@ -161,12 +168,18 @@ class AiAgentController extends Controller
      */
     public function test(Request $request, int $number): JsonResponse
     {
-        $data = $request->validate(['message' => ['required', 'string', 'max:1000']]);
+        // The earlier turns come from the screen: the test conversation is not kept as one.
+        $data = $request->validate([
+            'message' => ['required', 'string', 'max:1000'],
+            'history' => ['sometimes', 'array', 'max:'.self::HISTORY_LIMIT],
+            'history.*.role' => ['required', Rule::in(['cliente', 'agente'])],
+            'history.*.text' => ['required', 'string', 'max:2000'],
+        ]);
         $agent = $this->agent($this->session($number));
 
         abort_unless($agent->exists && $agent->hasConnection(), 422, trans('whatsapp::app.ai_agent.test.not_connected'));
 
-        $run = $agent->runs()->create(['question' => $data['message']] + AiAgentClient::decide($agent, $data['message']));
+        $run = $agent->runs()->create(['question' => $data['message']] + AiAgentClient::decide($agent, $data['message'], $data['history'] ?? []));
 
         return response()->json(['run' => $this->presentRun($run), 'state' => $this->state($agent)]);
     }
@@ -288,6 +301,8 @@ class AiAgentController extends Controller
                 'goal' => $agent->goal,
                 'never_do' => $agent->never_do,
                 'disclose_ai' => $agent->disclose_ai,
+                'playbook' => $agent->playbook,
+                'playbook_steps' => array_values((array) $agent->playbook_steps),
             ],
             'sources' => $sources->map(fn (AiAgentSource $source) => [
                 'id' => $source->id,

@@ -19,9 +19,12 @@ class AiAgent extends Model
 
     public const TONES = ['acolhedor', 'direto', 'formal'];
 
+    /** How the agent leads the conversation; "proprio" uses the steps the person wrote. */
+    public const PLAYBOOKS = ['nenhum', 'consultivo', 'spin', 'bant', 'proprio'];
+
     protected $table = 'ai_agents';
 
-    protected $fillable = ['name', 'mode', 'provider', 'api_key', 'model', 'tone', 'sells', 'goal', 'never_do', 'disclose_ai'];
+    protected $fillable = ['name', 'mode', 'provider', 'api_key', 'model', 'tone', 'sells', 'goal', 'never_do', 'disclose_ai', 'playbook', 'playbook_steps'];
 
     protected $hidden = ['api_key'];
 
@@ -30,11 +33,13 @@ class AiAgent extends Model
         'provider' => 'openai',
         'tone' => 'acolhedor',
         'disclose_ai' => true,
+        'playbook' => 'nenhum',
     ];
 
     protected $casts = [
         'api_key' => 'encrypted',
         'disclose_ai' => 'boolean',
+        'playbook_steps' => 'array',
     ];
 
     public function sources(): HasMany
@@ -45,6 +50,20 @@ class AiAgent extends Model
     public function runs(): HasMany
     {
         return $this->hasMany(AiAgentRun::class, 'ai_agent_id');
+    }
+
+    /**
+     * The steps of the chosen playbook, in order.
+     *
+     * @return list<array{title: string, text: string}>
+     */
+    public function playbookSteps(): array
+    {
+        return match ($this->playbook) {
+            'proprio' => array_values((array) $this->playbook_steps),
+            'nenhum', null => [],
+            default => array_values((array) trans('whatsapp::app.ai_agent.playbook.models.'.$this->playbook.'.steps')),
+        };
     }
 
     public function hasConnection(): bool
