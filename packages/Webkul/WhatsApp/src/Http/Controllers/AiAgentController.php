@@ -57,12 +57,13 @@ class AiAgentController extends Controller
     }
 
     /**
-     * Personality and mode. Only "desligado" is accepted while the other modes are not ready.
+     * Personality, playbook and mode. "automatico" answers real customers, so it needs the
+     * connection and the personality, and a queue to wait and answer outside the webhook.
      */
     public function updateSettings(Request $request, int $number): JsonResponse
     {
         $data = $request->validate([
-            'mode' => ['sometimes', 'required', Rule::in(AiAgent::MODES_AVAILABLE)],
+            'mode' => ['sometimes', 'required', Rule::in(AiAgent::MODES)],
             'name' => ['sometimes', 'nullable', 'string', 'max:60'],
             'tone' => ['sometimes', 'required', Rule::in(AiAgent::TONES)],
             'sells' => ['sometimes', 'nullable', 'string', 'max:2000'],
@@ -73,12 +74,22 @@ class AiAgentController extends Controller
             'playbook_steps' => ['sometimes', 'nullable', 'array', 'max:12'],
             'playbook_steps.*.title' => ['required', 'string', 'max:80'],
             'playbook_steps.*.text' => ['required', 'string', 'max:500'],
-        ], [
-            'mode.in' => trans('whatsapp::app.ai_agent.overview.mode_soon'),
+            'only_numbers' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'max_replies' => ['sometimes', 'required', 'integer', 'min:1', 'max:50'],
         ]);
 
         $agent = $this->agent($this->session($number));
-        $agent->fill($data)->save();
+        $turningOn = ($data['mode'] ?? null) === 'automatico' && $agent->mode !== 'automatico';
+        $agent->fill($data);
+
+        if ($turningOn) {
+            abort_unless($agent->hasConnection() && filled($agent->sells) && filled($agent->goal), 422, trans('whatsapp::app.ai_agent.overview.not_ready'));
+            abort_if(config('queue.default') === 'sync', 422, trans('whatsapp::app.ai_agent.overview.needs_queue'));
+
+            $agent->activated_at = now();
+        }
+
+        $agent->save();
 
         return response()->json($this->state($agent));
     }
@@ -302,6 +313,8 @@ class AiAgentController extends Controller
                 'never_do' => $agent->never_do,
                 'disclose_ai' => $agent->disclose_ai,
                 'playbook' => $agent->playbook,
+                'only_numbers' => $agent->only_numbers,
+                'max_replies' => (int) $agent->max_replies,
                 'playbook_steps' => array_values((array) $agent->playbook_steps),
             ],
             'sources' => $sources->map(fn (AiAgentSource $source) => [

@@ -543,6 +543,11 @@
                                 @click="setStatus(current.status === 'closed' ? 'open' : 'closed')"
                             >@{{ current.status === 'closed' ? labels.reopen : labels.close }}</button>
                         </div>
+
+                        <div class="wa-row" v-if="current.ai" style="margin-top:8px">
+                            <span class="wa-ai-state">@{{ current.ai.paused ? labels.ai_paused + (labels.ai_reasons[current.ai.reason] ? ': ' + labels.ai_reasons[current.ai.reason] : '') : labels.ai_on }}</span>
+                            <button type="button" class="wa-btn" :disabled="busy" @click="setAi(! current.ai.paused)">@{{ current.ai.paused ? labels.ai_resume : labels.ai_pause }}</button>
+                        </div>
                     </div>
 
                     <div class="wa-block">
@@ -1267,6 +1272,15 @@
 
                     actionFailed() {
                         this.$emitter.emit('add-flash', { type: 'error', message: this.labels.action_error });
+                    },
+
+                    async setAi(paused) {
+                        const id = this.current.id;
+                        const data = await this.act(() => this.$axios.post(this.url('ai', id), { paused: paused ? 1 : 0 }).then(response => response.data));
+
+                        if (data) {
+                            this.patch(id, { ai: data.ai });
+                        }
                     },
 
                     async claim(release) {

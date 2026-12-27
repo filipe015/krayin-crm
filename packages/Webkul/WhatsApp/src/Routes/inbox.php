@@ -20,6 +20,7 @@ Route::get('conversations', [InboxController::class, 'conversations'])->name('ad
 Route::get('conversations/{id}/messages', [InboxController::class, 'messages'])->name('admin.whatsapp.inbox.messages');
 Route::post('conversations/{id}/read', [InboxController::class, 'markRead'])->name('admin.whatsapp.inbox.read');
 Route::post('conversations/{id}/claim', [InboxController::class, 'claim'])->name('admin.whatsapp.inbox.claim');
+Route::post('conversations/{id}/ai', [InboxController::class, 'ai'])->name('admin.whatsapp.inbox.ai');
 Route::post('conversations/{id}/status', [InboxController::class, 'status'])->name('admin.whatsapp.inbox.status');
 Route::post('conversations/{id}/lead', [InboxLeadController::class, 'link'])->name('admin.whatsapp.inbox.lead.link');
 Route::get('conversations/{id}/lead/options', [InboxLeadController::class, 'options'])->name('admin.whatsapp.inbox.lead.options');

@@ -20,6 +20,7 @@ use Webkul\WhatsApp\Models\Conversation;
 use Webkul\WhatsApp\Models\Message;
 use Webkul\WhatsApp\Models\Session;
 use Webkul\WhatsApp\Support\AgentNotifier;
+use Webkul\WhatsApp\Support\AiAutoReply;
 use Webkul\WhatsApp\Support\AutoLead;
 use Webkul\WhatsApp\Support\ButtonReplyRules;
 use Webkul\WhatsApp\Support\Campaigns\CampaignInbound;
@@ -53,11 +54,11 @@ class WahaEventHandler
 
         match (true) {
             $event instanceof InboundMessage => $this->message($event),
-            $event instanceof MessageAck     => $this->ack($event),
-            $event instanceof MessageEdited  => $this->edited($event),
+            $event instanceof MessageAck => $this->ack($event),
+            $event instanceof MessageEdited => $this->edited($event),
             $event instanceof MessageRevoked => $this->revoked($event),
             $event instanceof PresenceChanged => $this->presence($event),
-            $event instanceof SessionStatus  => $this->sessionStatus($event),
+            $event instanceof SessionStatus => $this->sessionStatus($event),
         };
     }
 
@@ -242,17 +243,17 @@ class WahaEventHandler
         $message = ($event->fromMe ? $this->adoptPendingSend($conversation, $event) : null) ?? Message::query()->createOrFirst(
             ['conversation_id' => $conversation->id, 'external_message_id' => $event->externalId],
             [
-                'direction'      => $event->fromMe ? 'outbound' : 'inbound',
-                'status'         => $event->fromMe ? 'sent' : 'received',
-                'source'         => $event->source,
-                'sender_name'    => $event->fromMe ? null : $event->contactName,
-                'content'        => $body,
-                'message_type'   => $event->type,
-                'media_path'     => $event->mediaPath,
-                'media_mime'     => $event->mediaMime,
+                'direction' => $event->fromMe ? 'outbound' : 'inbound',
+                'status' => $event->fromMe ? 'sent' : 'received',
+                'source' => $event->source,
+                'sender_name' => $event->fromMe ? null : $event->contactName,
+                'content' => $body,
+                'message_type' => $event->type,
+                'media_path' => $event->mediaPath,
+                'media_mime' => $event->mediaMime,
                 'media_filename' => $event->mediaFilename,
-                'created_at'     => $sentAt,
-                'updated_at'     => $sentAt,
+                'created_at' => $sentAt,
+                'updated_at' => $sentAt,
             ],
         );
 
@@ -274,7 +275,7 @@ class WahaEventHandler
         if ($message->wasRecentlyCreated && $event->buttonReply && ! $event->fromMe && $event->body !== null) {
             try {
                 ButtonReplyRules::apply($conversation, $event->body);
-            } catch (\Throwable $exception) {
+            } catch (Throwable $exception) {
                 report($exception);
             }
         }
@@ -284,7 +285,7 @@ class WahaEventHandler
         if ($message->wasRecentlyCreated && ! $event->fromMe) {
             try {
                 CampaignInbound::handle($conversation, $message);
-            } catch (\Throwable $exception) {
+            } catch (Throwable $exception) {
                 report($exception);
             }
         }
@@ -306,6 +307,13 @@ class WahaEventHandler
         // after the response, so it can never lose or delay the message.
         if ($message->wasRecentlyCreated && ! $event->fromMe && $direct) {
             WebhookEvents::record('message.received', ['message_id' => $message->id]);
+        }
+
+        // AI agent: answers the contact from the queue; a reply typed on the team's phone silences it.
+        if ($message->wasRecentlyCreated && $direct && ! $event->fromMe && $event->unsupported === null) {
+            AiAutoReply::incoming($conversation, $message);
+        } elseif ($message->wasRecentlyCreated && $event->fromMe && $event->source === 'app') {
+            AiAutoReply::teamAnswered($conversation);
         }
 
         // CRM automations ("Mensagem do lead no WhatsApp"): a new message from the lead, also the one
@@ -342,9 +350,9 @@ class WahaEventHandler
             }
 
             $payload = [
-                'id'      => (int) $message->id,
-                'type'    => (string) $message->message_type,
-                'text'    => (string) $message->content,
+                'id' => (int) $message->id,
+                'type' => (string) $message->message_type,
+                'text' => (string) $message->content,
                 'excerpt' => AgentNotifier::excerpt($message),
             ];
 
@@ -386,7 +394,7 @@ class WahaEventHandler
             $pending = Message::query()
                 ->where('conversation_id', $conversation->id)
                 ->where('direction', 'outbound')
-                ->where('source', 'crm')
+                ->whereIn('source', ['crm', 'ai'])
                 ->whereNull('external_message_id')
                 ->whereIn('status', ['queued', 'sending'])
                 ->where('message_type', $isMedia ? $event->type : 'text')

@@ -15,6 +15,7 @@ use Webkul\WhatsApp\Channels\Waha\WahaClient;
 use Webkul\WhatsApp\Jobs\SendWhatsAppMessage;
 use Webkul\WhatsApp\Models\Conversation;
 use Webkul\WhatsApp\Models\Message;
+use Webkul\WhatsApp\Support\AiAutoReply;
 use Webkul\WhatsApp\Support\ConversationWindow;
 use Webkul\WhatsApp\Support\InboxPresenter;
 use Webkul\WhatsApp\Support\OutboundMedia;
@@ -26,8 +27,8 @@ class InboxMessageController extends Controller
     public function store(Request $request, int $id): JsonResponse
     {
         $data = $request->validate([
-            'text'  => ['nullable', 'string', 'max:4096', 'required_without:file'],
-            'file'  => ['nullable', 'file', 'max:'.OutboundMedia::MAX_KB],
+            'text' => ['nullable', 'string', 'max:4096', 'required_without:file'],
+            'file' => ['nullable', 'file', 'max:'.OutboundMedia::MAX_KB],
             'voice' => ['nullable', 'boolean'],
             'scheduled_at' => ['nullable', 'date_format:Y-m-d\TH:i'],
             'schedule_title' => ['nullable', 'string', 'max:100'],
@@ -101,18 +102,18 @@ class InboxMessageController extends Controller
         $message = DB::transaction(function () use ($conversation, $text, $user, $media, $filename, $path, $scheduledAt, $title) {
             $message = Message::query()->create([
                 'conversation_id' => $conversation->id,
-                'direction'       => 'outbound',
-                'status'          => $scheduledAt !== null ? 'scheduled' : 'queued',
-                'scheduled_at'    => $scheduledAt,
+                'direction' => 'outbound',
+                'status' => $scheduledAt !== null ? 'scheduled' : 'queued',
+                'scheduled_at' => $scheduledAt,
                 'scheduled_title' => $scheduledAt !== null ? $title : null,
-                'source'          => 'crm',
-                'content'         => $text !== '' ? $text : null,
-                'message_type'    => $media['type'] ?? 'text',
-                'media_path'      => $path !== null ? 'local:'.$path : null,
-                'media_mime'      => $media['mime'] ?? null,
-                'media_filename'  => $filename,
+                'source' => 'crm',
+                'content' => $text !== '' ? $text : null,
+                'message_type' => $media['type'] ?? 'text',
+                'media_path' => $path !== null ? 'local:'.$path : null,
+                'media_mime' => $media['mime'] ?? null,
+                'media_filename' => $filename,
                 'sent_by_user_id' => $user->id,
-                'sender_name'     => $user->name,
+                'sender_name' => $user->name,
             ]);
 
             // A scheduled message changes nothing in the conversation until it is sent.
@@ -129,6 +130,8 @@ class InboxMessageController extends Controller
         });
 
         if ($scheduledAt === null) {
+            AiAutoReply::teamAnswered($conversation);
+
             SendWhatsAppMessage::dispatch($message->id);
         }
 
@@ -179,9 +182,9 @@ class InboxMessageController extends Controller
     public function reschedule(Request $request, int $id): JsonResponse
     {
         $data = $request->validate([
-            'scheduled_at'   => ['required', 'date_format:Y-m-d\TH:i'],
+            'scheduled_at' => ['required', 'date_format:Y-m-d\TH:i'],
             'schedule_title' => ['nullable', 'string', 'max:100'],
-            'text'           => ['nullable', 'string', 'max:4096'],
+            'text' => ['nullable', 'string', 'max:4096'],
         ]);
 
         $message = $this->scheduledMessage($id);

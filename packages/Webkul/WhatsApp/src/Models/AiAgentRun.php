@@ -14,7 +14,7 @@ class AiAgentRun extends Model
 
     protected $table = 'ai_agent_runs';
 
-    protected $fillable = ['question', 'answer', 'action', 'reason', 'sources_used', 'input_tokens', 'output_tokens', 'error'];
+    protected $fillable = ['question', 'answer', 'action', 'reason', 'sources_used', 'input_tokens', 'output_tokens', 'error', 'conversation_id', 'message_id'];
 
     protected $casts = [
         'sources_used' => 'array',

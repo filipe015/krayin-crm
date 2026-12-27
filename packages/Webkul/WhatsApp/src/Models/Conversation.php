@@ -41,7 +41,8 @@ class Conversation extends Model implements ConversationContract
     protected $casts = [
         'last_message_at' => 'datetime',
         'last_inbound_at' => 'datetime',
-        'ad_captured_at'  => 'datetime',
+        'ad_captured_at' => 'datetime',
+        'ai_paused_at' => 'datetime',
     ];
 
     public function lead(): BelongsTo
